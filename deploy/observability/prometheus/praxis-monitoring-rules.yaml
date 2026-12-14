@@ -1,0 +1,1032 @@
+groups:
+  - name: praxis-monitoring-recording
+    interval: 30s
+    rules:
+      - record: praxis:monitoring:owner_unknown
+        expr: max by (owner) (domainry_owner_status == 3)
+      - record: praxis:monitoring:capacity_utilization
+        expr: max by (owner, key) (domainry_owner_capacity_utilization_ratio)
+      - record: praxis:monitoring:required_dependency_unavailable
+        expr: max by (owner, key) (domainry_owner_dependency_state{required="true",state="unavailable"})
+      - record: praxis:monitoring:pipeline_component_up
+        expr: min by (job) (up{job=~"prometheus|alertmanager|otel-collector|tempo|loki|grafana"})
+      - record: praxis:monitoring:prometheus_rule_failures_5m
+        expr: sum(increase({job="prometheus",__name__=~"prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total"}[5m]))
+      - record: praxis:monitoring:collector_delivery_failures_5m
+        expr: sum(increase({job="otel-collector",__name__=~"otelcol_receiver_refused_spans|otelcol_exporter_enqueue_failed_spans|otelcol_exporter_send_failed_spans"}[5m]))
+      - record: praxis:monitoring:collector_queue_utilization
+        expr: max(otelcol_exporter_queue_size{job="otel-collector"} / clamp_min(otelcol_exporter_queue_capacity{job="otel-collector"}, 1))
+      - record: praxis:monitoring:loki_discarded_5m
+        expr: sum(increase(loki_discarded_samples_total{job="loki"}[5m]))
+      - record: praxis:monitoring:tempo_rejected_5m
+        expr: sum(increase({job="tempo",__name__=~"tempo_receiver_refused_spans|tempo_discarded_spans_total"}[5m]))
+      - record: praxis:console:owner_status
+        expr: max(domainry_owner_status{owner="console"})
+      - record: praxis:console:identity_dependency_unavailable
+        expr: max(domainry_owner_dependency_state{owner="console",key="identity",required="true",state="unavailable"})
+      - record: praxis:console:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="console"})
+      - record: praxis:console:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="console"})
+      - record: praxis:console:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="console"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="console"}), 1)
+      - record: praxis:console:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="console",availability=~"stale|unknown"})
+      - record: praxis:identity:owner_status
+        expr: max(domainry_owner_status{owner="identity"})
+      - record: praxis:identity:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="identity",required="true",state="unavailable"})
+      - record: praxis:identity:capacity_pressure
+        expr: max by (key) (domainry_owner_capacity_state{owner="identity",state=~"critical|exhausted"})
+      - record: praxis:identity:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="identity"})
+      - record: praxis:identity:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="identity"})
+      - record: praxis:identity:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="identity"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="identity"}), 1)
+      - record: praxis:identity:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="identity",availability=~"stale|unknown"})
+      - record: praxis:llm_gateway:owner_status
+        expr: max(domainry_owner_status{owner="llm_gateway"})
+      - record: praxis:llm_gateway:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="llm_gateway",required="true",state="unavailable"})
+      - record: praxis:llm_gateway:capacity_pressure
+        expr: max by (key) (domainry_owner_capacity_state{owner="llm_gateway",state=~"critical|exhausted"})
+      - record: praxis:llm_gateway:settlement_queue_pressure
+        expr: max by (key) (domainry_owner_queue_state{owner="llm_gateway",key="settlement_outbox",state=~"growing|not_converging"})
+      - record: praxis:llm_gateway:settlement_queue_depth
+        expr: max by (key) (domainry_owner_queue_depth{owner="llm_gateway",key="settlement_outbox"})
+      - record: praxis:llm_gateway:settlement_queue_oldest_age_seconds
+        expr: max by (key) (domainry_owner_queue_oldest_age_seconds{owner="llm_gateway",key="settlement_outbox"})
+      - record: praxis:llm_gateway:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="llm_gateway"})
+      - record: praxis:llm_gateway:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="llm_gateway"})
+      - record: praxis:llm_gateway:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="llm_gateway"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="llm_gateway"}), 1)
+      - record: praxis:llm_gateway:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="llm_gateway",availability=~"stale|unknown"})
+      - record: praxis:control:owner_status
+        expr: max(domainry_owner_status{owner="control"})
+      - record: praxis:control:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="control",required="true",state="unavailable"})
+      - record: praxis:control:command_queue_pressure
+        expr: max by (key) (domainry_owner_queue_state{owner="control",key=~"runtime_(provision|stop|remove)_commands",state=~"growing|not_converging"})
+      - record: praxis:control:command_queue_depth
+        expr: max by (key) (domainry_owner_queue_depth{owner="control",key=~"runtime_(provision|stop|remove)_commands"})
+      - record: praxis:control:command_queue_oldest_age_seconds
+        expr: max by (key) (domainry_owner_queue_oldest_age_seconds{owner="control",key=~"runtime_(provision|stop|remove)_commands"})
+      - record: praxis:control:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="control"})
+      - record: praxis:control:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="control"})
+      - record: praxis:control:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="control"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="control"}), 1)
+      - record: praxis:control:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="control",availability=~"stale|unknown"})
+      - record: praxis:secret:owner_status
+        expr: max(domainry_owner_status{owner="secret"})
+      - record: praxis:secret:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="secret",required="true",state="unavailable"})
+      - record: praxis:secret:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="secret"})
+      - record: praxis:secret:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="secret"})
+      - record: praxis:secret:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="secret"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="secret"}), 1)
+      - record: praxis:secret:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="secret",availability=~"stale|unknown"})
+      - record: praxis:usage:owner_status
+        expr: max(domainry_owner_status{owner="usage"})
+      - record: praxis:usage:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="usage",required="true",state="unavailable"})
+      - record: praxis:usage:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="usage"})
+      - record: praxis:usage:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="usage"})
+      - record: praxis:usage:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="usage"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="usage"}), 1)
+      - record: praxis:usage:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="usage",availability=~"stale|unknown"})
+      - record: praxis:guard:owner_status
+        expr: max(domainry_owner_status{owner="guard"})
+      - record: praxis:guard:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="guard",required="true",state="unavailable"})
+      - record: praxis:guard:review_queue_pressure
+        expr: max by (key) (domainry_owner_queue_state{owner="guard",key="review_queue",state=~"growing|not_converging"})
+      - record: praxis:guard:review_queue_depth
+        expr: max by (key) (domainry_owner_queue_depth{owner="guard",key="review_queue"})
+      - record: praxis:guard:review_queue_oldest_age_seconds
+        expr: max by (key) (domainry_owner_queue_oldest_age_seconds{owner="guard",key="review_queue"})
+      - record: praxis:guard:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="guard"})
+      - record: praxis:guard:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="guard"})
+      - record: praxis:guard:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="guard"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="guard"}), 1)
+      - record: praxis:guard:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="guard",availability=~"stale|unknown"})
+      - record: praxis:runtime:owner_status
+        expr: max(domainry_owner_status{owner="runtime"})
+      - record: praxis:runtime:dependency_unavailable
+        expr: max by (key) (clamp_max(domainry_owner_dependency_state{owner="runtime"} == 2, 1))
+      - record: praxis:runtime:capacity_pressure
+        expr: max by (key) (clamp_max(domainry_owner_capacity_state{owner="runtime"} >= 2 and domainry_owner_capacity_state{owner="runtime"} <= 3, 1))
+      - record: praxis:runtime:queue_pressure
+        expr: max by (key) (clamp_max(domainry_owner_queue_state{owner="runtime"} >= 2 and domainry_owner_queue_state{owner="runtime"} <= 3, 1))
+      - record: praxis:runtime:queue_depth
+        expr: max by (key) (domainry_owner_queue_depth{owner="runtime"})
+      - record: praxis:runtime:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="runtime"})
+      - record: praxis:runtime:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="runtime"})
+      - record: praxis:runtime:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="runtime"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="runtime"}), 1)
+      - record: praxis:runtime:evidence_unknown
+        expr: max by (signal_kind, key) (clamp_max(domainry_owner_signal_availability{owner="runtime"} >= 1 and domainry_owner_signal_availability{owner="runtime"} <= 2, 1))
+      - record: praxis:node:owner_status
+        expr: max(domainry_owner_status{owner="node"})
+      - record: praxis:node:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="node",required="true",state="unavailable"})
+      - record: praxis:node:capacity_pressure
+        expr: max by (key) (domainry_owner_capacity_state{owner="node",state=~"critical|exhausted"})
+      - record: praxis:node:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="node"})
+      - record: praxis:node:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="node"})
+      - record: praxis:node:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="node"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="node"}), 1)
+      - record: praxis:node:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="node",availability=~"stale|unknown"})
+      - record: praxis:relay:owner_status
+        expr: max(domainry_owner_status{owner="relay"})
+      - record: praxis:relay:required_dependency_unavailable
+        expr: max by (key) (domainry_owner_dependency_state{owner="relay",required="true",state="unavailable"})
+      - record: praxis:relay:capacity_pressure
+        expr: max by (key) (domainry_owner_capacity_state{owner="relay",state=~"critical|exhausted"})
+      - record: praxis:relay:queue_pressure
+        expr: max by (key) (domainry_owner_queue_state{owner="relay",key=~"node_outbound|response_delivery",state=~"growing|not_converging"})
+      - record: praxis:relay:queue_depth
+        expr: max by (key) (domainry_owner_queue_depth{owner="relay",key=~"node_outbound|response_delivery"})
+      - record: praxis:relay:slo_objective
+        expr: max by (key) (domainry_owner_slo_objective{owner="relay"})
+      - record: praxis:relay:slo_total
+        expr: sum by (key) (domainry_owner_slo_total{owner="relay"})
+      - record: praxis:relay:slo_success_ratio
+        expr: |
+          sum by (key) (domainry_owner_slo_good{owner="relay"})
+          /
+          clamp_min(sum by (key) (domainry_owner_slo_total{owner="relay"}), 1)
+      - record: praxis:relay:evidence_unknown
+        expr: max by (kind, key, availability) (domainry_owner_signal_availability{owner="relay",availability=~"stale|unknown"})
+  - name: praxis-monitoring-alerts
+    interval: 30s
+    rules:
+      - alert: PraxisMonitoringTargetUnavailable
+        expr: up{job="praxis-monitoring"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          owner: monitoring
+          business_impact: monitoring_evidence_unavailable
+        annotations:
+          summary: Praxis Monitoring cannot be scraped
+          runbook_url: /runbooks/praxis-monitoring-target-unavailable
+      - alert: PraxisMonitoringCapacityCritical
+        expr: domainry_owner_capacity_state{owner="monitoring",state=~"critical|exhausted"} == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: monitoring
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: Praxis Monitoring capacity requires attention
+          runbook_url: /runbooks/praxis-monitoring-capacity
+      - alert: PraxisMonitoringDependencyUnavailable
+        expr: praxis:monitoring:required_dependency_unavailable{owner="monitoring"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: monitoring
+          business_impact: monitoring_operations_unavailable
+        annotations:
+          summary: A required Praxis Monitoring dependency is unavailable
+          runbook_url: /runbooks/praxis-monitoring-dependency
+      - alert: PraxisMonitoringTypedSnapshotStale
+        expr: max(domainry_owner_signal_availability{owner="monitoring",availability=~"stale|unknown"}) == 1
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          business_impact: deterministic_diagnosis_stale
+        annotations:
+          summary: Praxis Monitoring typed evidence is stale
+          runbook_url: /runbooks/praxis-monitoring-snapshot-stale
+      - alert: PraxisMonitoringPipelineComponentUnavailable
+        expr: praxis:monitoring:pipeline_component_up == 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: "{{ $labels.job }}"
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: A monitoring pipeline component is unavailable
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringPipelineTargetMissing
+        expr: |
+          label_replace(absent(up{job="prometheus"}), "job", "prometheus", "", "")
+          or label_replace(absent(up{job="alertmanager"}), "job", "alertmanager", "", "")
+          or label_replace(absent(up{job="otel-collector"}), "job", "otel-collector", "", "")
+          or label_replace(absent(up{job="tempo"}), "job", "tempo", "", "")
+          or label_replace(absent(up{job="loki"}), "job", "loki", "", "")
+          or label_replace(absent(up{job="grafana"}), "job", "grafana", "", "")
+        for: 5m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: "{{ $labels.job }}"
+          business_impact: monitoring_evidence_unavailable
+        annotations:
+          summary: A monitoring pipeline target is missing
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringPrometheusRuleEvaluationFailing
+        expr: praxis:monitoring:prometheus_rule_failures_5m > 0
+        for: 2m
+        labels:
+          severity: critical
+          owner: monitoring
+          service: prometheus
+          business_impact: monitoring_evidence_unavailable
+        annotations:
+          summary: Prometheus rule evaluation is failing or missing iterations
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringAlertmanagerDeliveryFailing
+        expr: |
+          min(alertmanager_config_last_reload_successful{job="alertmanager"}) == 0
+          or sum(increase(alertmanager_notification_requests_failed_total{job="alertmanager"}[5m])) > 0
+          or sum(increase(alertmanager_notifications_failed_total{job="alertmanager"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: alertmanager
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: Alertmanager configuration or notification delivery is failing
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringCollectorDeliveryFailing
+        expr: |
+          praxis:monitoring:collector_delivery_failures_5m > 0
+          or praxis:monitoring:collector_queue_utilization > 0.80
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: otel-collector
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: OpenTelemetry Collector is refusing or failing telemetry delivery
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringLokiDiscardingLogs
+        expr: praxis:monitoring:loki_discarded_5m > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: loki
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: Loki is discarding log samples
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringTempoRejectingSpans
+        expr: praxis:monitoring:tempo_rejected_5m > 0
+        for: 2m
+        labels:
+          severity: warning
+          owner: monitoring
+          service: tempo
+          business_impact: monitoring_operations_at_risk
+        annotations:
+          summary: Tempo is refusing or discarding spans
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisConsoleObservationMissing
+        expr: absent(domainry_owner_status{owner="console"})
+        for: 2m
+        labels:
+          severity: warning
+          owner: console
+          service: praxis-console
+          business_impact: console_evidence_unavailable
+        annotations:
+          summary: Praxis Console installation-level observation is missing
+          runbook_url: /runbooks/praxis-console-observation
+      - alert: PraxisConsoleOwnerUnavailable
+        expr: praxis:console:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: console
+          service: praxis-console
+          business_impact: console_unavailable
+        annotations:
+          summary: Praxis Console is unavailable
+          runbook_url: /runbooks/praxis-console-availability
+      - alert: PraxisConsoleIdentityUnavailable
+        expr: praxis:console:identity_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: console
+          service: praxis-console
+          business_impact: console_authentication_unavailable
+        annotations:
+          summary: Praxis Console cannot reach its Identity dependency
+          runbook_url: /runbooks/praxis-console-identity
+      - alert: PraxisConsoleEvidenceUnknown
+        expr: praxis:console:owner_status == 3 or max(praxis:console:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: console
+          service: praxis-console
+          business_impact: console_evidence_unavailable
+        annotations:
+          summary: Praxis Console browser evidence is stale or unknown
+          runbook_url: /runbooks/praxis-console-observation
+      - alert: PraxisConsoleSLOBreaching
+        expr: |
+          praxis:console:slo_success_ratio < on (key) praxis:console:slo_objective
+          and on (key) praxis:console:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: console
+          service: praxis-console
+          business_impact: console_user_journey_degraded
+        annotations:
+          summary: Praxis Console user journey is below its source-owned objective
+          runbook_url: /runbooks/praxis-console-slo
+      - alert: PraxisIdentityObservationMissing
+        expr: absent(domainry_owner_status{owner="identity"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_evidence_unavailable
+        annotations:
+          summary: Praxis Identity installation-level observation is missing
+          runbook_url: /runbooks/praxis-identity-observation
+      - alert: PraxisIdentityOwnerUnavailable
+        expr: praxis:identity:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_unavailable
+        annotations:
+          summary: Praxis Identity is unavailable
+          runbook_url: /runbooks/praxis-identity-availability
+      - alert: PraxisIdentityDependencyUnavailable
+        expr: praxis:identity:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_degraded
+        annotations:
+          summary: A required Praxis Identity dependency is unavailable
+          runbook_url: /runbooks/praxis-identity-dependency
+      - alert: PraxisIdentityCapacityCritical
+        expr: praxis:identity:capacity_pressure == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_capacity_at_risk
+        annotations:
+          summary: Praxis Identity capacity is critical or exhausted
+          runbook_url: /runbooks/praxis-identity-capacity
+      - alert: PraxisIdentityEvidenceUnknown
+        expr: praxis:identity:owner_status == 3 or max(praxis:identity:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_evidence_unavailable
+        annotations:
+          summary: Praxis Identity evidence is stale or unknown
+          runbook_url: /runbooks/praxis-identity-observation
+      - alert: PraxisIdentitySLOBreaching
+        expr: |
+          praxis:identity:slo_success_ratio < on (key) praxis:identity:slo_objective
+          and on (key) praxis:identity:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: identity
+          service: praxis-identity
+          business_impact: authentication_requests_degraded
+        annotations:
+          summary: Praxis Identity request success is below its source-owned objective
+          runbook_url: /runbooks/praxis-identity-slo
+      - alert: PraxisLLMGatewayObservationMissing
+        expr: absent(domainry_owner_status{owner="llm_gateway"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_gateway_evidence_unavailable
+        annotations:
+          summary: Praxis LLM Gateway installation-level observation is missing
+          runbook_url: /runbooks/praxis-llm-gateway-observation
+      - alert: PraxisLLMGatewayOwnerUnavailable
+        expr: praxis:llm_gateway:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_invocations_unavailable
+        annotations:
+          summary: Praxis LLM Gateway is unavailable
+          runbook_url: /runbooks/praxis-llm-gateway-availability
+      - alert: PraxisLLMGatewayDependencyUnavailable
+        expr: praxis:llm_gateway:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_invocations_or_settlement_unavailable
+        annotations:
+          summary: A required Praxis LLM Gateway dependency is unavailable
+          runbook_url: /runbooks/praxis-llm-gateway-dependency
+      - alert: PraxisLLMGatewaySettlementQueueStalled
+        expr: |
+          praxis:llm_gateway:settlement_queue_pressure == 1
+          and on (key) praxis:llm_gateway:settlement_queue_depth > 0
+          and on (key) praxis:llm_gateway:settlement_queue_oldest_age_seconds > 120
+        for: 5m
+        labels:
+          severity: critical
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: usage_settlement_delayed
+        annotations:
+          summary: Praxis LLM Gateway settlement queue is not converging
+          runbook_url: /runbooks/praxis-llm-gateway-settlement
+      - alert: PraxisLLMGatewayCapacityCritical
+        expr: praxis:llm_gateway:capacity_pressure == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_invocation_capacity_at_risk
+        annotations:
+          summary: Praxis LLM Gateway route capacity is critical or exhausted
+          runbook_url: /runbooks/praxis-llm-gateway-capacity
+      - alert: PraxisLLMGatewayEvidenceUnknown
+        expr: praxis:llm_gateway:owner_status == 3 or max(praxis:llm_gateway:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_gateway_evidence_unavailable
+        annotations:
+          summary: Praxis LLM Gateway evidence is stale or unknown
+          runbook_url: /runbooks/praxis-llm-gateway-observation
+      - alert: PraxisLLMGatewaySLOBreaching
+        expr: |
+          praxis:llm_gateway:slo_success_ratio < on (key) praxis:llm_gateway:slo_objective
+          and on (key) praxis:llm_gateway:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: llm_gateway
+          service: praxis-llm-gateway
+          business_impact: model_invocations_or_settlement_degraded
+        annotations:
+          summary: Praxis LLM Gateway success is below its source-owned objective
+          runbook_url: /runbooks/praxis-llm-gateway-slo
+      - alert: PraxisControlObservationMissing
+        expr: absent(domainry_owner_status{owner="control"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: control
+          service: praxis-control
+          business_impact: runtime_control_evidence_unavailable
+        annotations:
+          summary: Praxis Control installation-level observation is missing
+          runbook_url: /runbooks/praxis-control-observation
+      - alert: PraxisControlOwnerUnavailable
+        expr: praxis:control:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: control
+          service: praxis-control
+          business_impact: runtime_lifecycle_unavailable
+        annotations:
+          summary: Praxis Control is unavailable
+          runbook_url: /runbooks/praxis-control-availability
+      - alert: PraxisControlDependencyUnavailable
+        expr: praxis:control:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: control
+          service: praxis-control
+          business_impact: runtime_lifecycle_unavailable
+        annotations:
+          summary: A required Praxis Control dependency is unavailable
+          runbook_url: /runbooks/praxis-control-dependency
+      - alert: PraxisControlCommandQueueStalled
+        expr: |
+          praxis:control:command_queue_pressure == 1
+          and on (key) praxis:control:command_queue_depth > 0
+          and on (key) praxis:control:command_queue_oldest_age_seconds > 120
+        for: 5m
+        labels:
+          severity: critical
+          owner: control
+          service: praxis-control
+          business_impact: runtime_lifecycle_commands_delayed
+        annotations:
+          summary: A Praxis Control runtime command queue is not converging
+          runbook_url: /runbooks/praxis-control-command-queue
+      - alert: PraxisControlEvidenceUnknown
+        expr: praxis:control:owner_status == 3 or max(praxis:control:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: control
+          service: praxis-control
+          business_impact: runtime_control_evidence_unavailable
+        annotations:
+          summary: Praxis Control evidence is stale or unknown
+          runbook_url: /runbooks/praxis-control-observation
+      - alert: PraxisControlSLOBreaching
+        expr: |
+          praxis:control:slo_success_ratio < on (key) praxis:control:slo_objective
+          and on (key) praxis:control:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: control
+          service: praxis-control
+          business_impact: runtime_lifecycle_degraded
+        annotations:
+          summary: Praxis Control runtime lifecycle success is below its source-owned objective
+          runbook_url: /runbooks/praxis-control-slo
+      - alert: PraxisSecretObservationMissing
+        expr: absent(domainry_owner_status{owner="secret"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: secret
+          service: praxis-secret
+          business_impact: secret_evidence_unavailable
+        annotations:
+          summary: Praxis Secret installation-level observation is missing
+          runbook_url: /runbooks/praxis-secret-observation
+      - alert: PraxisSecretOwnerUnavailable
+        expr: praxis:secret:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: secret
+          service: praxis-secret
+          business_impact: secret_operations_unavailable
+        annotations:
+          summary: Praxis Secret is unavailable
+          runbook_url: /runbooks/praxis-secret-availability
+      - alert: PraxisSecretDependencyUnavailable
+        expr: praxis:secret:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: secret
+          service: praxis-secret
+          business_impact: secret_operations_unavailable
+        annotations:
+          summary: A required Praxis Secret dependency is unavailable
+          runbook_url: /runbooks/praxis-secret-dependency
+      - alert: PraxisSecretEvidenceUnknown
+        expr: praxis:secret:owner_status == 3 or max(praxis:secret:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: secret
+          service: praxis-secret
+          business_impact: secret_evidence_unavailable
+        annotations:
+          summary: Praxis Secret evidence is stale or unknown
+          runbook_url: /runbooks/praxis-secret-observation
+      - alert: PraxisSecretSLOBreaching
+        expr: |
+          praxis:secret:slo_success_ratio < on (key) praxis:secret:slo_objective
+          and on (key) praxis:secret:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: secret
+          service: praxis-secret
+          business_impact: secret_operations_degraded
+        annotations:
+          summary: Praxis Secret success is below its source-owned objective
+          runbook_url: /runbooks/praxis-secret-slo
+      - alert: PraxisUsageObservationMissing
+        expr: absent(domainry_owner_status{owner="usage"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: usage
+          service: praxis-llm-usage
+          business_impact: usage_evidence_unavailable
+        annotations:
+          summary: Praxis Usage installation-level observation is missing
+          runbook_url: /runbooks/praxis-llm-usage-observation
+      - alert: PraxisUsageOwnerUnavailable
+        expr: praxis:usage:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: usage
+          service: praxis-llm-usage
+          business_impact: usage_admission_and_settlement_unavailable
+        annotations:
+          summary: Praxis Usage is unavailable
+          runbook_url: /runbooks/praxis-llm-usage-availability
+      - alert: PraxisUsageDependencyUnavailable
+        expr: praxis:usage:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: usage
+          service: praxis-llm-usage
+          business_impact: usage_accounting_unavailable
+        annotations:
+          summary: A required Praxis Usage dependency is unavailable
+          runbook_url: /runbooks/praxis-llm-usage-dependency
+      - alert: PraxisUsageEvidenceUnknown
+        expr: praxis:usage:owner_status == 3 or max(praxis:usage:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: usage
+          service: praxis-llm-usage
+          business_impact: usage_evidence_unavailable
+        annotations:
+          summary: Praxis Usage evidence is stale or unknown
+          runbook_url: /runbooks/praxis-llm-usage-observation
+      - alert: PraxisUsageSLOBreaching
+        expr: |
+          praxis:usage:slo_success_ratio < on (key) praxis:usage:slo_objective
+          and on (key) praxis:usage:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: usage
+          service: praxis-llm-usage
+          business_impact: usage_accounting_degraded
+        annotations:
+          summary: Praxis Usage success is below its source-owned objective
+          runbook_url: /runbooks/praxis-llm-usage-slo
+      - alert: PraxisGuardObservationMissing
+        expr: absent(domainry_owner_status{owner="guard"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guard_evidence_unavailable
+        annotations:
+          summary: Praxis Guard installation-level observation is missing
+          runbook_url: /runbooks/praxis-llm-guard-observation
+      - alert: PraxisGuardOwnerUnavailable
+        expr: praxis:guard:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guarded_admission_unavailable
+        annotations:
+          summary: Praxis Guard is unavailable
+          runbook_url: /runbooks/praxis-llm-guard-availability
+      - alert: PraxisGuardDependencyUnavailable
+        expr: praxis:guard:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guarded_admission_unavailable
+        annotations:
+          summary: A required Praxis Guard dependency is unavailable
+          runbook_url: /runbooks/praxis-llm-guard-dependency
+      - alert: PraxisGuardReviewQueueStalled
+        expr: |
+          praxis:guard:review_queue_pressure == 1
+          and on (key) praxis:guard:review_queue_depth > 0
+          and on (key) praxis:guard:review_queue_oldest_age_seconds > 120
+        for: 5m
+        labels:
+          severity: critical
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guarded_messages_waiting_for_review
+        annotations:
+          summary: Praxis Guard review queue is not converging
+          runbook_url: /runbooks/praxis-llm-guard-review-queue
+      - alert: PraxisGuardEvidenceUnknown
+        expr: praxis:guard:owner_status == 3 or max(praxis:guard:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guard_evidence_unavailable
+        annotations:
+          summary: Praxis Guard evidence is stale or unknown
+          runbook_url: /runbooks/praxis-llm-guard-observation
+      - alert: PraxisGuardSLOBreaching
+        expr: |
+          praxis:guard:slo_success_ratio < on (key) praxis:guard:slo_objective
+          and on (key) praxis:guard:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: guard
+          service: praxis-llm-guard
+          business_impact: guarded_admission_degraded
+        annotations:
+          summary: Praxis Guard success is below its source-owned objective
+          runbook_url: /runbooks/praxis-llm-guard-slo
+      - alert: PraxisRuntimeObservationMissing
+        expr: absent(domainry_owner_status{owner="runtime"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_evidence_unavailable
+        annotations:
+          summary: Praxis Code Runtime observation is missing
+          runbook_url: /runbooks/praxis-runtime-observation
+      - alert: PraxisRuntimeOwnerUnavailable
+        expr: praxis:runtime:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_execution_unavailable
+        annotations:
+          summary: Praxis Code Runtime is unavailable
+          runbook_url: /runbooks/praxis-runtime-availability
+      - alert: PraxisRuntimeDependencyUnavailable
+        expr: praxis:runtime:dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_execution_unavailable
+        annotations:
+          summary: A required Praxis Code Runtime dependency is unavailable
+          runbook_url: /runbooks/praxis-runtime-dependency
+      - alert: PraxisRuntimeCapacityCritical
+        expr: praxis:runtime:capacity_pressure == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_capacity_at_risk
+        annotations:
+          summary: Praxis Code Runtime capacity is critical or exhausted
+          runbook_url: /runbooks/praxis-runtime-capacity
+      - alert: PraxisRuntimeOutboxQueueStalled
+        expr: |
+          praxis:runtime:queue_pressure == 1
+          and on (key) praxis:runtime:queue_depth > 0
+        for: 5m
+        labels:
+          severity: critical
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_outbox_delivery_delayed
+        annotations:
+          summary: A Praxis Code Runtime outbox or workspace event queue is not converging
+          runbook_url: /runbooks/praxis-runtime-queue
+      - alert: PraxisRuntimeEvidenceUnknown
+        expr: praxis:runtime:owner_status == 3 or max(praxis:runtime:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_evidence_unavailable
+        annotations:
+          summary: Praxis Code Runtime evidence is stale or unknown
+          runbook_url: /runbooks/praxis-runtime-observation
+      - alert: PraxisRuntimeSLOBreaching
+        expr: |
+          praxis:runtime:slo_success_ratio < on (key) praxis:runtime:slo_objective
+          and on (key) praxis:runtime:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: runtime
+          service: praxis-code-runtime
+          business_impact: runtime_execution_degraded
+        annotations:
+          summary: Praxis Code Runtime operation success is below its source-owned objective
+          runbook_url: /runbooks/praxis-runtime-slo
+      - alert: PraxisNodeObservationMissing
+        expr: absent(domainry_owner_status{owner="node"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: node
+          service: praxis-node
+          business_impact: node_evidence_unavailable
+        annotations:
+          summary: Praxis Node host observation is missing
+          runbook_url: /runbooks/praxis-node-observation
+      - alert: PraxisNodeOwnerUnavailable
+        expr: praxis:node:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: node
+          service: praxis-node
+          business_impact: node_runtime_host_unavailable
+        annotations:
+          summary: Praxis Node runtime host is unavailable
+          runbook_url: /runbooks/praxis-node-availability
+      - alert: PraxisNodeDependencyUnavailable
+        expr: praxis:node:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: node
+          service: praxis-node
+          business_impact: node_runtime_host_unavailable
+        annotations:
+          summary: A required Praxis Node dependency is unavailable
+          runbook_url: /runbooks/praxis-node-dependency
+      - alert: PraxisNodeCapacityCritical
+        expr: praxis:node:capacity_pressure == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: node
+          service: praxis-node
+          business_impact: node_capacity_at_risk
+        annotations:
+          summary: Praxis Node host capacity is critical or exhausted
+          runbook_url: /runbooks/praxis-node-capacity
+      - alert: PraxisNodeEvidenceUnknown
+        expr: praxis:node:owner_status == 3 or max(praxis:node:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: node
+          service: praxis-node
+          business_impact: node_evidence_unavailable
+        annotations:
+          summary: Praxis Node evidence is stale or unknown
+          runbook_url: /runbooks/praxis-node-observation
+      - alert: PraxisNodeSLOBreaching
+        expr: |
+          praxis:node:slo_success_ratio < on (key) praxis:node:slo_objective
+          and on (key) praxis:node:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: node
+          service: praxis-node
+          business_impact: node_runtime_operations_degraded
+        annotations:
+          summary: Praxis Node operation success is below its source-owned objective
+          runbook_url: /runbooks/praxis-node-slo
+      - alert: PraxisRelayObservationMissing
+        expr: absent(domainry_owner_status{owner="relay"})
+        for: 2m
+        labels:
+          severity: critical
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_evidence_unavailable
+        annotations:
+          summary: Praxis Relay installation-level observation is missing
+          runbook_url: /runbooks/praxis-relay-observation
+      - alert: PraxisRelayOwnerUnavailable
+        expr: praxis:relay:owner_status == 2
+        for: 2m
+        labels:
+          severity: critical
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_tunnel_forwarding_unavailable
+        annotations:
+          summary: Praxis Relay is unavailable
+          runbook_url: /runbooks/praxis-relay-availability
+      - alert: PraxisRelayDependencyUnavailable
+        expr: praxis:relay:required_dependency_unavailable == 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_trust_verification_unavailable
+        annotations:
+          summary: A required Praxis Relay dependency is unavailable
+          runbook_url: /runbooks/praxis-relay-dependency
+      - alert: PraxisRelayCapacityCritical
+        expr: praxis:relay:capacity_pressure == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_capacity_at_risk
+        annotations:
+          summary: Praxis Relay capacity is critical or exhausted
+          runbook_url: /runbooks/praxis-relay-capacity
+      - alert: PraxisRelayQueueBackpressure
+        expr: |
+          praxis:relay:queue_pressure == 1
+          and on (key) praxis:relay:queue_depth > 0
+        for: 5m
+        labels:
+          severity: critical
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_message_delivery_delayed
+        annotations:
+          summary: A Praxis Relay delivery queue is experiencing sustained backpressure
+          runbook_url: /runbooks/praxis-relay-queue
+      - alert: PraxisRelayEvidenceUnknown
+        expr: praxis:relay:owner_status == 3 or max(praxis:relay:evidence_unknown) == 1
+        for: 5m
+        labels:
+          severity: warning
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_evidence_unavailable
+        annotations:
+          summary: Praxis Relay evidence is stale or unknown
+          runbook_url: /runbooks/praxis-relay-observation
+      - alert: PraxisRelaySLOBreaching
+        expr: |
+          praxis:relay:slo_success_ratio < on (key) praxis:relay:slo_objective
+          and on (key) praxis:relay:slo_total >= 20
+        for: 5m
+        labels:
+          severity: warning
+          owner: relay
+          service: praxis-relay
+          business_impact: relay_tunnel_forwarding_degraded
+        annotations:
+          summary: Praxis Relay forwarding or ticket validation success is below its source-owned objective
+          runbook_url: /runbooks/praxis-relay-slo

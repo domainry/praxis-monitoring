@@ -1,0 +1,456 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Monitoring owner status",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "refId": "A", "expr": "max(domainry_owner_status{owner=\"monitoring\"})" }],
+      "fieldConfig": { "defaults": { "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Capacity utilization",
+      "gridPos": { "h": 8, "w": 18, "x": 6, "y": 0 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"monitoring\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Required dependencies",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 8 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"monitoring\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Monitoring pipeline components",
+      "description": "A missing component remains no data; it is never converted to healthy.",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 17 },
+      "targets": [{ "refId": "A", "expr": "praxis:monitoring:pipeline_component_up", "legendFormat": "{{job}}", "instant": true }],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "mappings": [{ "type": "value", "options": { "0": { "text": "Unavailable", "color": "red" }, "1": { "text": "Healthy", "color": "green" } } }]
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "orientation": "horizontal", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "Alertmanager delivery",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "min(alertmanager_config_last_reload_successful{job=\"alertmanager\"})", "legendFormat": "config loaded" },
+        { "refId": "B", "expr": "sum(increase(alertmanager_notification_requests_failed_total{job=\"alertmanager\"}[$__range]))", "legendFormat": "delivery failures" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "area", "orientation": "horizontal", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"], "values": false } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Prometheus rule evaluation",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(prometheus_rule_evaluation_failures_total{job=\"prometheus\"}[$__rate_interval]))", "legendFormat": "rule failures/s" },
+        { "refId": "B", "expr": "sum(rate(prometheus_rule_group_iterations_missed_total{job=\"prometheus\"}[$__rate_interval]))", "legendFormat": "missed iterations/s" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Collector delivery and queue pressure",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:monitoring:collector_delivery_failures_5m", "legendFormat": "delivery failures / 5m" },
+        { "refId": "B", "expr": "praxis:monitoring:collector_queue_utilization", "legendFormat": "maximum queue utilization" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [{ "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [{ "id": "unit", "value": "percentunit" }, { "id": "max", "value": 1 }] }] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Telemetry data loss evidence",
+      "description": "No data means the signal is unknown, not zero.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 30 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:monitoring:loki_discarded_5m", "legendFormat": "Loki discarded samples / 5m" },
+        { "refId": "B", "expr": "praxis:monitoring:tempo_rejected_5m", "legendFormat": "Tempo rejected spans / 5m" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Console owner status",
+      "description": "Installation-level operational projection. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 38 },
+      "targets": [{ "refId": "A", "expr": "praxis:console:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Console user-journey SLO",
+      "description": "Success ratios use closed signal keys only; Tenant and User identifiers are intentionally absent.",
+      "gridPos": { "h": 8, "w": 12, "x": 6, "y": 38 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:console:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:console:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Console Identity dependency",
+      "description": "A missing or unobserved dependency remains Unknown.",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 38 },
+      "targets": [{ "refId": "A", "expr": "praxis:console:identity_dependency_unavailable", "legendFormat": "unavailable" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Available", "color": "green" }, "1": { "text": "Unavailable", "color": "red" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Identity owner status",
+      "description": "Installation-level Identity state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 46 },
+      "targets": [{ "refId": "A", "expr": "praxis:identity:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Identity capacity utilization",
+      "description": "Only Source Owner capacities with real configured limits produce utilization.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 46 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"identity\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Identity request SLO",
+      "description": "Closed authentication outcomes only; Tenant, User, Provider, and credential identifiers are absent.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 46 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:identity:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:identity:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Identity required dependencies",
+      "description": "Unknown or missing dependency evidence remains visible and is not converted to zero.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 54 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"identity\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "LLM Gateway owner status",
+      "description": "Installation-level, identifier-free Gateway state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 62 },
+      "targets": [{ "refId": "A", "expr": "praxis:llm_gateway:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM Gateway route capacity",
+      "description": "Only active-route concurrency and rate limits are shown; absent global/provider limiters stay not configured.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 62 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"llm_gateway\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM Gateway SLO",
+      "description": "Closed installation outcomes for model calls, provider attempts, and settlement; identifiers and payloads are absent.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 62 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:llm_gateway:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:llm_gateway:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM Gateway settlement queue",
+      "description": "Depth, oldest age, and source-owned arrival/completion rates expose whether settlement is converging.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 70 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:llm_gateway:settlement_queue_depth", "legendFormat": "depth" },
+        { "refId": "B", "expr": "praxis:llm_gateway:settlement_queue_oldest_age_seconds", "legendFormat": "oldest age" },
+        { "refId": "C", "expr": "domainry_owner_queue_arrival_rate{owner=\"llm_gateway\",key=\"settlement_outbox\"}", "legendFormat": "arrival/s" },
+        { "refId": "D", "expr": "domainry_owner_queue_completion_rate{owner=\"llm_gateway\",key=\"settlement_outbox\"}", "legendFormat": "completion/s" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [{ "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [{ "id": "unit", "value": "s" }] }] }
+    },
+    {
+      "type": "table",
+      "title": "LLM Gateway required dependencies",
+      "description": "Provider, Usage, and Secret state. Unknown evidence remains visible and never becomes healthy by default.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 70 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"llm_gateway\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Secret owner status",
+      "description": "Installation-level, identifier-free Secret state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 78 },
+      "targets": [{ "refId": "A", "expr": "praxis:secret:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Secret operation SLO",
+      "description": "Closed encryption, decryption, and Secret operation outcomes without Tenant, Secret, Key, or credential labels.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 78 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:secret:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:secret:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Secret required dependencies",
+      "description": "Value Store and production KMS state. Local KEK remains explicitly not configured.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 78 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"secret\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Usage owner status",
+      "description": "Installation-level, identifier-free Usage state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 86 },
+      "targets": [{ "refId": "A", "expr": "praxis:usage:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Usage accounting SLO",
+      "description": "Closed admit, settlement, idempotency, invocation, and committed-ledger outcomes without Tenant, User, Provider, Model, or Token Evidence labels.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 86 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:usage:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:usage:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Usage required dependencies",
+      "description": "Usage database availability. Shared connection-pool capacity remains explicitly not configured in business metrics.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 86 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"usage\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Guard owner status",
+      "description": "Installation-level, identifier-free Guard state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 94 },
+      "targets": [{ "refId": "A", "expr": "praxis:guard:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Guard admission SLO",
+      "description": "Closed Admission and Fail-closed outcomes without Tenant, User, Prompt, Finding, model release, endpoint, or credential labels.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 94 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:guard:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:guard:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Guard required dependencies",
+      "description": "Classifier, database, and configured Safety Model state. Unobserved evidence remains Unknown.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 94 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"guard\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Guard review queue",
+      "description": "Identifier-free pending-review depth, oldest age, and arrival/completion rates. Classification stays not configured because execution is synchronous.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 102 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:guard:review_queue_depth", "legendFormat": "depth" },
+        { "refId": "B", "expr": "praxis:guard:review_queue_oldest_age_seconds", "legendFormat": "oldest age" },
+        { "refId": "C", "expr": "domainry_owner_queue_arrival_rate{owner=\"guard\",key=\"review_queue\"}", "legendFormat": "arrival/s" },
+        { "refId": "D", "expr": "domainry_owner_queue_completion_rate{owner=\"guard\",key=\"review_queue\"}", "legendFormat": "completion/s" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [{ "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [{ "id": "unit", "value": "s" }] }] }
+    },
+    {
+      "type": "stat",
+      "title": "Control owner status",
+      "description": "Installation-level, identifier-free Control state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 110 },
+      "targets": [{ "refId": "A", "expr": "praxis:control:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Control runtime lifecycle SLO",
+      "description": "Provision and recovery outcomes without Tenant, User, Runtime, Node, Workspace, endpoint, or credential labels.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 110 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:control:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:control:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Control required dependencies",
+      "description": "Node freshness, runtime driver, and placement state. Unknown evidence remains visible.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 110 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"control\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Control runtime command queues",
+      "description": "Installation-level Provision, Stop, and Remove depth, oldest age, and convergence rates.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 118 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:control:command_queue_depth", "legendFormat": "{{key}} depth" },
+        { "refId": "B", "expr": "praxis:control:command_queue_oldest_age_seconds", "legendFormat": "{{key}} oldest age" },
+        { "refId": "C", "expr": "domainry_owner_queue_arrival_rate{owner=\"control\",key=~\"runtime_(provision|stop|remove)_commands\"}", "legendFormat": "{{key}} arrival/s" },
+        { "refId": "D", "expr": "domainry_owner_queue_completion_rate{owner=\"control\",key=~\"runtime_(provision|stop|remove)_commands\"}", "legendFormat": "{{key}} completion/s" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [{ "matcher": { "id": "byFrameRefID", "options": "B" }, "properties": [{ "id": "unit", "value": "s" }] }] }
+    },
+    {
+      "type": "stat",
+      "title": "Runtime owner status",
+      "description": "Identifier-free Praxis Code Runtime state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 126 },
+      "targets": [{ "refId": "A", "expr": "praxis:runtime:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Runtime capacity utilization",
+      "description": "Active runs, workspaces, provider sessions, and pending approvals without Workspace, Session, or Run identifiers.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 126 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"runtime\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Runtime execution SLO",
+      "description": "Closed run lifecycle, event persistence, approval resolution, and workspace command outcomes.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 126 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:runtime:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:runtime:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Runtime outbox and event queues",
+      "description": "Fact outbox, usage outbox, and workspace event queue depth and convergence pressure.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 134 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:runtime:queue_depth", "legendFormat": "{{key}} depth" },
+        { "refId": "B", "expr": "praxis:runtime:queue_pressure", "legendFormat": "{{key}} pressure" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Runtime dependencies",
+      "description": "Identity principal, local state store, and message admission state. Unobserved evidence remains Unknown.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 134 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"runtime\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Node owner status",
+      "description": "Identifier-free Praxis Node runtime host state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 142 },
+      "targets": [{ "refId": "A", "expr": "praxis:node:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Node capacity utilization",
+      "description": "CPU, memory, disk, and runtime slot reservations using Source Owner limits only.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 142 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"node\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Node host operations SLO",
+      "description": "Closed ensure_runtime, image_pull, snapshot, artifact_upload, and security_template_validation outcomes.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 142 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:node:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:node:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Node required dependencies",
+      "description": "Control plane, Docker runtime, and host firewall availability. Unconfigured Relay tunnel stays not configured.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 150 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"node\",required=\"true\"}", "format": "table", "instant": true }]
+    },
+    {
+      "type": "stat",
+      "title": "Relay owner status",
+      "description": "Installation-level, identifier-free Praxis Relay state. No data is Unknown, never Healthy.",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 158 },
+      "targets": [{ "refId": "A", "expr": "praxis:relay:owner_status" }],
+      "fieldConfig": { "defaults": { "noValue": "Unknown", "mappings": [{ "type": "value", "options": { "0": { "text": "Healthy", "color": "green" }, "1": { "text": "Degraded", "color": "orange" }, "2": { "text": "Unavailable", "color": "red" }, "3": { "text": "Unknown", "color": "gray" } } }] }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Relay capacity utilization",
+      "description": "Active connections, node tunnels, in-flight bytes, and replay cache utilization without route or principal labels.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 158 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_capacity_utilization_ratio{owner=\"relay\"}", "legendFormat": "{{key}}" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Relay forwarding SLO",
+      "description": "Closed forward, ticket_validation, and tunnel outcomes without Tenant, User, Node, or Route identifiers.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 158 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:relay:slo_success_ratio", "legendFormat": "{{key}} success" },
+        { "refId": "B", "expr": "praxis:relay:slo_objective", "legendFormat": "{{key}} objective" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "unit": "percentunit", "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Relay delivery queues",
+      "description": "Node outbound and response delivery channel depths and backpressure state.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 166 },
+      "targets": [
+        { "refId": "A", "expr": "praxis:relay:queue_depth", "legendFormat": "{{key}} depth" },
+        { "refId": "B", "expr": "praxis:relay:queue_pressure", "legendFormat": "{{key}} pressure" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "noValue": "Unknown" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Relay required dependencies",
+      "description": "Identity trust bundle verification state. Unobserved evidence remains Unknown.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 166 },
+      "targets": [{ "refId": "A", "expr": "domainry_owner_dependency_state{owner=\"relay\",required=\"true\"}", "format": "table", "instant": true }]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 41,
+  "tags": ["praxis", "monitoring", "source-owner"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "utc",
+  "title": "Praxis Monitoring",
+  "uid": "praxis-monitoring",
+  "version": 9
+}

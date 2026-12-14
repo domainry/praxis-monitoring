@@ -1,0 +1,268 @@
+{
+  "schema": "praxis-console-source-module-v1",
+  "module_key": "praxis-monitoring",
+  "owner_service": "praxis-monitoring",
+  "version": "0.1.1",
+  "shell_contract_version": "praxis-console-shell-v1",
+  "frontend_entry": "/praxis/modules/praxis-monitoring/0.1.1/praxis-monitoring-module.v0.1.1.js",
+  "content_digest_sha256": "ad4ecd9b62c61365b67b7ba676eef84e306ad53c6097cd4619679cc6319463c2",
+  "integrity": "sha256-rU7Nm2LGE2W2e3umdu74TjBq1Txgl81GGWecxjGUY8I=",
+  "routes": [
+    {
+      "path": "/monitoring/overview",
+      "export": "mountPraxisMonitoringOverview",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/services",
+      "export": "mountPraxisMonitoringServices",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/capacity",
+      "export": "mountPraxisMonitoringCapacity",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/queues",
+      "export": "mountPraxisMonitoringQueues",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/dependencies",
+      "export": "mountPraxisMonitoringDependencies",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/slo",
+      "export": "mountPraxisMonitoringSLO",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/alerts",
+      "export": "mountPraxisMonitoringAlerts",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/diagnosis",
+      "export": "mountPraxisMonitoringDiagnosis",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "path": "/monitoring/traces",
+      "export": "mountPraxisMonitoringTraces",
+      "required_capabilities": [
+        "monitoring.overview.read",
+        "monitoring.expert_link.read"
+      ]
+    },
+    {
+      "path": "/monitoring/controls",
+      "export": "mountPraxisMonitoringControls",
+      "required_capabilities": [
+        "monitoring.overview.read",
+        "monitoring.maintenance.manage"
+      ]
+    },
+    {
+      "path": "/monitoring/pipeline",
+      "export": "mountPraxisMonitoringPipeline",
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    }
+  ],
+  "navigation": [
+    {
+      "group": "overview",
+      "key": "monitoring-overview",
+      "route": "/monitoring/overview",
+      "icon": "activity",
+      "labels": {
+        "en-US": "Monitoring",
+        "zh-CN": "监控概览",
+        "ja-JP": "監視概要"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-services",
+      "route": "/monitoring/services",
+      "icon": "server",
+      "labels": {
+        "en-US": "Services",
+        "zh-CN": "服务",
+        "ja-JP": "サービス"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-capacity",
+      "route": "/monitoring/capacity",
+      "icon": "activity",
+      "labels": {
+        "en-US": "Capacity",
+        "zh-CN": "容量",
+        "ja-JP": "容量"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-queues",
+      "route": "/monitoring/queues",
+      "icon": "activity",
+      "labels": {
+        "en-US": "Queues",
+        "zh-CN": "队列",
+        "ja-JP": "キュー"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-dependencies",
+      "route": "/monitoring/dependencies",
+      "icon": "server",
+      "labels": {
+        "en-US": "Dependencies",
+        "zh-CN": "依赖",
+        "ja-JP": "依存関係"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-slo",
+      "route": "/monitoring/slo",
+      "icon": "activity",
+      "labels": {
+        "en-US": "SLO and error budget",
+        "zh-CN": "SLO 与错误预算",
+        "ja-JP": "SLO とエラーバジェット"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-alerts",
+      "route": "/monitoring/alerts",
+      "icon": "shield-check",
+      "labels": {
+        "en-US": "Alerts and incidents",
+        "zh-CN": "告警与事件",
+        "ja-JP": "アラートとインシデント"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-diagnosis",
+      "route": "/monitoring/diagnosis",
+      "icon": "shield-check",
+      "labels": {
+        "en-US": "Diagnosis",
+        "zh-CN": "诊断",
+        "ja-JP": "診断"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-traces",
+      "route": "/monitoring/traces",
+      "icon": "network",
+      "labels": {
+        "en-US": "Trace and logs",
+        "zh-CN": "Trace 与日志",
+        "ja-JP": "Trace とログ"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read",
+        "monitoring.expert_link.read"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-controls",
+      "route": "/monitoring/controls",
+      "icon": "shield-check",
+      "labels": {
+        "en-US": "Controls",
+        "zh-CN": "处置",
+        "ja-JP": "コントロール"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read",
+        "monitoring.maintenance.manage"
+      ]
+    },
+    {
+      "group": "overview",
+      "key": "monitoring-pipeline",
+      "route": "/monitoring/pipeline",
+      "icon": "network",
+      "labels": {
+        "en-US": "Monitoring pipeline",
+        "zh-CN": "监控流水线",
+        "ja-JP": "監視パイプライン"
+      },
+      "required_capabilities": [
+        "monitoring.overview.read"
+      ]
+    }
+  ],
+  "api_bindings": [
+    {
+      "audience": "praxis-monitoring",
+      "path_prefixes": [
+        "/api/monitoring-management/v1/"
+      ],
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "browser_session_path": "/api/monitoring/v1/auth"
+    }
+  ],
+  "locales": [
+    "en-US",
+    "zh-CN",
+    "ja-JP"
+  ],
+  "minimum_console_version": "0.1.0"
+}

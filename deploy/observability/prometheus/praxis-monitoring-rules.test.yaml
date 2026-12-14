@@ -1,0 +1,1263 @@
+rule_files:
+  - praxis-monitoring-rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'alertmanager_config_last_reload_successful{job="alertmanager"}'
+        values: '1x20'
+      - series: 'alertmanager_notification_requests_failed_total{job="alertmanager",integration="webhook"}'
+        values: '0x20'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="configError"}'
+        values: '0 0 1x18'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PraxisMonitoringAlertmanagerDeliveryFailing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PraxisMonitoringAlertmanagerDeliveryFailing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisMonitoringAlertmanagerDeliveryFailing
+              severity: warning
+              owner: monitoring
+              service: alertmanager
+              business_impact: monitoring_operations_at_risk
+            exp_annotations:
+              summary: Alertmanager configuration or notification delivery is failing
+              runbook_url: /runbooks/praxis-monitoring-pipeline
+      - eval_time: 6m
+        alertname: PraxisMonitoringAlertmanagerDeliveryFailing
+        exp_alerts: []
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisConsoleObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleObservationMissing
+              severity: warning
+              owner: console
+              service: praxis-console
+              business_impact: console_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Console installation-level observation is missing
+              runbook_url: /runbooks/praxis-console-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="console",module="praxis_console",topology="module"}'
+        values: '2x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisConsoleOwnerUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleOwnerUnavailable
+              severity: critical
+              owner: console
+              service: praxis-console
+              business_impact: console_unavailable
+            exp_annotations:
+              summary: Praxis Console is unavailable
+              runbook_url: /runbooks/praxis-console-availability
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="console",module="praxis_console",topology="module"}'
+        values: '1x14'
+      - series: 'domainry_owner_dependency_state{owner="console",key="identity",kind="identity",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisConsoleIdentityUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleIdentityUnavailable
+              severity: critical
+              owner: console
+              service: praxis-console
+              business_impact: console_authentication_unavailable
+            exp_annotations:
+              summary: Praxis Console cannot reach its Identity dependency
+              runbook_url: /runbooks/praxis-console-identity
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="console",module="praxis_console",topology="module"}'
+        values: '1x20'
+      - series: 'domainry_owner_signal_availability{owner="console",kind="slo",key="module_asset_load",availability="unknown"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisConsoleEvidenceUnknown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleEvidenceUnknown
+              severity: warning
+              owner: console
+              service: praxis-console
+              business_impact: console_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Console browser evidence is stale or unknown
+              runbook_url: /runbooks/praxis-console-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="console",module="praxis_console",topology="module"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="console",key="module_catalog"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="console",key="module_catalog"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="console",key="module_catalog"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisConsoleSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleSLOBreaching
+              severity: warning
+              owner: console
+              service: praxis-console
+              business_impact: console_user_journey_degraded
+              key: module_catalog
+            exp_annotations:
+              summary: Praxis Console user journey is below its source-owned objective
+              runbook_url: /runbooks/praxis-console-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisIdentityObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisIdentityObservationMissing
+              severity: critical
+              owner: identity
+              service: praxis-identity
+              business_impact: authentication_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Identity installation-level observation is missing
+              runbook_url: /runbooks/praxis-identity-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="identity",module="identity",topology="module"}'
+        values: '1x14'
+      - series: 'domainry_owner_dependency_state{owner="identity",key="database",kind="database",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisIdentityDependencyUnavailable
+              severity: critical
+              owner: identity
+              service: praxis-identity
+              business_impact: authentication_degraded
+              key: database
+            exp_annotations:
+              summary: A required Praxis Identity dependency is unavailable
+              runbook_url: /runbooks/praxis-identity-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_dependency_state{owner="identity",key="sso",kind="federated_identity_provider",required="false",state="not_configured"}'
+        values: '1x1 stale'
+      - series: 'domainry_owner_dependency_state{owner="identity",key="sso",kind="federated_identity_provider",required="true",state="unknown"}'
+        values: '_ _ 1x1 stale'
+      - series: 'domainry_owner_dependency_state{owner="identity",key="sso",kind="federated_identity_provider",required="true",state="unavailable"}'
+        values: '_ _ _ _ 1x5 stale'
+      - series: 'domainry_owner_dependency_state{owner="identity",key="sso",kind="federated_identity_provider",required="true",state="available"}'
+        values: '_ _ _ _ _ _ _ _ _ _ 1x4'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 3m30s
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 4m30s
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisIdentityDependencyUnavailable
+              severity: critical
+              owner: identity
+              service: praxis-identity
+              business_impact: authentication_degraded
+              key: sso
+            exp_annotations:
+              summary: A required Praxis Identity dependency is unavailable
+              runbook_url: /runbooks/praxis-identity-dependency
+      - eval_time: 5m30s
+        alertname: PraxisIdentityDependencyUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="identity",module="identity",topology="module"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="identity",key="authentication_requests"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="identity",key="authentication_requests"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="identity",key="authentication_requests"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisIdentitySLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisIdentitySLOBreaching
+              severity: warning
+              owner: identity
+              service: praxis-identity
+              business_impact: authentication_requests_degraded
+              key: authentication_requests
+            exp_annotations:
+              summary: Praxis Identity request success is below its source-owned objective
+              runbook_url: /runbooks/praxis-identity-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisLLMGatewayObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewayObservationMissing
+              severity: critical
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              business_impact: model_gateway_evidence_unavailable
+            exp_annotations:
+              summary: Praxis LLM Gateway installation-level observation is missing
+              runbook_url: /runbooks/praxis-llm-gateway-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="llm_gateway",module="praxis_llm_gateway",topology="saas"}'
+        values: '2x14'
+      - series: 'domainry_owner_dependency_state{owner="llm_gateway",key="usage",kind="usage_service",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisLLMGatewayDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewayDependencyUnavailable
+              severity: critical
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              business_impact: model_invocations_or_settlement_unavailable
+              key: usage
+            exp_annotations:
+              summary: A required Praxis LLM Gateway dependency is unavailable
+              runbook_url: /runbooks/praxis-llm-gateway-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="llm_gateway",module="praxis_llm_gateway",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_state{owner="llm_gateway",key="settlement_outbox",state="not_converging"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_depth{owner="llm_gateway",key="settlement_outbox"}'
+        values: '9x24'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="llm_gateway",key="settlement_outbox"}'
+        values: '180x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisLLMGatewaySettlementQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewaySettlementQueueStalled
+              severity: critical
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              business_impact: usage_settlement_delayed
+              key: settlement_outbox
+            exp_annotations:
+              summary: Praxis LLM Gateway settlement queue is not converging
+              runbook_url: /runbooks/praxis-llm-gateway-settlement
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="llm_gateway",module="praxis_llm_gateway",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="llm_gateway",key="model_call"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="llm_gateway",key="model_call"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="llm_gateway",key="model_call"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisLLMGatewaySLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewaySLOBreaching
+              severity: warning
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              business_impact: model_invocations_or_settlement_degraded
+              key: model_call
+            exp_annotations:
+              summary: Praxis LLM Gateway success is below its source-owned objective
+              runbook_url: /runbooks/praxis-llm-gateway-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisSecretObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisSecretObservationMissing
+              severity: critical
+              owner: secret
+              service: praxis-secret
+              business_impact: secret_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Secret installation-level observation is missing
+              runbook_url: /runbooks/praxis-secret-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="secret",module="praxis_secret",topology="saas"}'
+        values: '2x14'
+      - series: 'domainry_owner_dependency_state{owner="secret",key="value_store",kind="value_store",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisSecretDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisSecretDependencyUnavailable
+              severity: critical
+              owner: secret
+              service: praxis-secret
+              business_impact: secret_operations_unavailable
+              key: value_store
+            exp_annotations:
+              summary: A required Praxis Secret dependency is unavailable
+              runbook_url: /runbooks/praxis-secret-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="secret",module="praxis_secret",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="secret",key="operation"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="secret",key="operation"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="secret",key="operation"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisSecretSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisSecretSLOBreaching
+              severity: warning
+              owner: secret
+              service: praxis-secret
+              business_impact: secret_operations_degraded
+              key: operation
+            exp_annotations:
+              summary: Praxis Secret success is below its source-owned objective
+              runbook_url: /runbooks/praxis-secret-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisUsageObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisUsageObservationMissing
+              severity: critical
+              owner: usage
+              service: praxis-llm-usage
+              business_impact: usage_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Usage installation-level observation is missing
+              runbook_url: /runbooks/praxis-llm-usage-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="usage",module="praxis_llm_usage",topology="saas"}'
+        values: '2x14'
+      - series: 'domainry_owner_dependency_state{owner="usage",key="database",kind="usage_database",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisUsageDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisUsageDependencyUnavailable
+              severity: critical
+              owner: usage
+              service: praxis-llm-usage
+              business_impact: usage_accounting_unavailable
+              key: database
+            exp_annotations:
+              summary: A required Praxis Usage dependency is unavailable
+              runbook_url: /runbooks/praxis-llm-usage-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="usage",module="praxis_llm_usage",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="usage",key="settlement"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="usage",key="settlement"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="usage",key="settlement"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisUsageSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisUsageSLOBreaching
+              severity: warning
+              owner: usage
+              service: praxis-llm-usage
+              business_impact: usage_accounting_degraded
+              key: settlement
+            exp_annotations:
+              summary: Praxis Usage success is below its source-owned objective
+              runbook_url: /runbooks/praxis-llm-usage-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisGuardObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisGuardObservationMissing
+              severity: critical
+              owner: guard
+              service: praxis-llm-guard
+              business_impact: guard_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Guard installation-level observation is missing
+              runbook_url: /runbooks/praxis-llm-guard-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="guard",module="praxis_llm_guard",topology="saas"}'
+        values: '2x14'
+      - series: 'domainry_owner_dependency_state{owner="guard",key="classifier",kind="classification_model",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisGuardDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisGuardDependencyUnavailable
+              severity: critical
+              owner: guard
+              service: praxis-llm-guard
+              business_impact: guarded_admission_unavailable
+              key: classifier
+            exp_annotations:
+              summary: A required Praxis Guard dependency is unavailable
+              runbook_url: /runbooks/praxis-llm-guard-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="guard",module="praxis_llm_guard",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_state{owner="guard",key="review_queue",state="not_converging"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_depth{owner="guard",key="review_queue"}'
+        values: '7x24'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="guard",key="review_queue"}'
+        values: '180x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisGuardReviewQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisGuardReviewQueueStalled
+              severity: critical
+              owner: guard
+              service: praxis-llm-guard
+              business_impact: guarded_messages_waiting_for_review
+              key: review_queue
+            exp_annotations:
+              summary: Praxis Guard review queue is not converging
+              runbook_url: /runbooks/praxis-llm-guard-review-queue
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="guard",module="praxis_llm_guard",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="guard",key="admission"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="guard",key="admission"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="guard",key="admission"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisGuardSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisGuardSLOBreaching
+              severity: warning
+              owner: guard
+              service: praxis-llm-guard
+              business_impact: guarded_admission_degraded
+              key: admission
+            exp_annotations:
+              summary: Praxis Guard success is below its source-owned objective
+              runbook_url: /runbooks/praxis-llm-guard-slo
+
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisControlObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisControlObservationMissing
+              severity: critical
+              owner: control
+              service: praxis-control
+              business_impact: runtime_control_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Control installation-level observation is missing
+              runbook_url: /runbooks/praxis-control-observation
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="control",module="praxis_control",topology="saas"}'
+        values: '2x14'
+      - series: 'domainry_owner_dependency_state{owner="control",key="runtime_driver",kind="runtime_driver",required="true",state="unavailable"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisControlDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisControlDependencyUnavailable
+              severity: critical
+              owner: control
+              service: praxis-control
+              business_impact: runtime_lifecycle_unavailable
+              key: runtime_driver
+            exp_annotations:
+              summary: A required Praxis Control dependency is unavailable
+              runbook_url: /runbooks/praxis-control-dependency
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="control",module="praxis_control",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_state{owner="control",key="runtime_provision_commands",state="not_converging"}'
+        values: '1x24'
+      - series: 'domainry_owner_queue_depth{owner="control",key="runtime_provision_commands"}'
+        values: '6x24'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="control",key="runtime_provision_commands"}'
+        values: '180x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisControlCommandQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisControlCommandQueueStalled
+              severity: critical
+              owner: control
+              service: praxis-control
+              business_impact: runtime_lifecycle_commands_delayed
+              key: runtime_provision_commands
+            exp_annotations:
+              summary: A Praxis Control runtime command queue is not converging
+              runbook_url: /runbooks/praxis-control-command-queue
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="control",module="praxis_control",topology="saas"}'
+        values: '1x24'
+      - series: 'domainry_owner_slo_objective{owner="control",key="runtime_provision"}'
+        values: '0.99x24'
+      - series: 'domainry_owner_slo_total{owner="control",key="runtime_provision"}'
+        values: '20x24'
+      - series: 'domainry_owner_slo_good{owner="control",key="runtime_provision"}'
+        values: '18x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisControlSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisControlSLOBreaching
+              severity: warning
+              owner: control
+              service: praxis-control
+              business_impact: runtime_lifecycle_degraded
+              key: runtime_provision
+            exp_annotations:
+              summary: Praxis Control runtime lifecycle success is below its source-owned objective
+              runbook_url: /runbooks/praxis-control-slo
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="console",module="praxis_console",topology="module"}'
+        values: '2x8 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisConsoleOwnerUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisConsoleOwnerUnavailable
+              severity: critical
+              owner: console
+              service: praxis-console
+              business_impact: console_unavailable
+            exp_annotations:
+              summary: Praxis Console is unavailable
+              runbook_url: /runbooks/praxis-console-availability
+      - eval_time: 6m
+        alertname: PraxisConsoleOwnerUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="llm_gateway",module="praxis_llm_gateway",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_queue_state{owner="llm_gateway",key="settlement_outbox",state="not_converging"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_queue_state{owner="llm_gateway",key="settlement_outbox",state="stable"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+      - series: 'domainry_owner_queue_depth{owner="llm_gateway",key="settlement_outbox"}'
+        values: '9x14 0x8'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="llm_gateway",key="settlement_outbox"}'
+        values: '180x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisLLMGatewaySettlementQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisLLMGatewaySettlementQueueStalled
+              severity: critical
+              owner: llm_gateway
+              service: praxis-llm-gateway
+              business_impact: usage_settlement_delayed
+              key: settlement_outbox
+            exp_annotations:
+              summary: Praxis LLM Gateway settlement queue is not converging
+              runbook_url: /runbooks/praxis-llm-gateway-settlement
+      - eval_time: 9m
+        alertname: PraxisLLMGatewaySettlementQueueStalled
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="control",module="praxis_control",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_queue_state{owner="control",key="runtime_provision_commands",state="not_converging"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_queue_state{owner="control",key="runtime_provision_commands",state="stable"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+      - series: 'domainry_owner_queue_depth{owner="control",key="runtime_provision_commands"}'
+        values: '6x14 0x8'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="control",key="runtime_provision_commands"}'
+        values: '180x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisControlCommandQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisControlCommandQueueStalled
+              severity: critical
+              owner: control
+              service: praxis-control
+              business_impact: runtime_lifecycle_commands_delayed
+              key: runtime_provision_commands
+            exp_annotations:
+              summary: A Praxis Control runtime command queue is not converging
+              runbook_url: /runbooks/praxis-control-command-queue
+      - eval_time: 9m
+        alertname: PraxisControlCommandQueueStalled
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="secret",module="praxis_secret",topology="saas"}'
+        values: '2x8 0x8'
+      - series: 'domainry_owner_dependency_state{owner="secret",key="value_store",kind="value_store",required="true",state="unavailable"}'
+        values: '1x8 stale'
+      - series: 'domainry_owner_dependency_state{owner="secret",key="value_store",kind="value_store",required="true",state="available"}'
+        values: '_ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisSecretDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisSecretDependencyUnavailable
+              severity: critical
+              owner: secret
+              service: praxis-secret
+              business_impact: secret_operations_unavailable
+              key: value_store
+            exp_annotations:
+              summary: A required Praxis Secret dependency is unavailable
+              runbook_url: /runbooks/praxis-secret-dependency
+      - eval_time: 6m
+        alertname: PraxisSecretDependencyUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="usage",module="praxis_llm_usage",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_slo_objective{owner="usage",key="settlement"}'
+        values: '0.99x22'
+      - series: 'domainry_owner_slo_total{owner="usage",key="settlement"}'
+        values: '20x22'
+      - series: 'domainry_owner_slo_good{owner="usage",key="settlement"}'
+        values: '18x14 20x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisUsageSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisUsageSLOBreaching
+              severity: warning
+              owner: usage
+              service: praxis-llm-usage
+              business_impact: usage_accounting_degraded
+              key: settlement
+            exp_annotations:
+              summary: Praxis Usage success is below its source-owned objective
+              runbook_url: /runbooks/praxis-llm-usage-slo
+      - eval_time: 9m
+        alertname: PraxisUsageSLOBreaching
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="guard",module="praxis_llm_guard",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_queue_state{owner="guard",key="review_queue",state="not_converging"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_queue_state{owner="guard",key="review_queue",state="stable"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+      - series: 'domainry_owner_queue_depth{owner="guard",key="review_queue"}'
+        values: '7x14 0x8'
+      - series: 'domainry_owner_queue_oldest_age_seconds{owner="guard",key="review_queue"}'
+        values: '180x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisGuardReviewQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisGuardReviewQueueStalled
+              severity: critical
+              owner: guard
+              service: praxis-llm-guard
+              business_impact: guarded_messages_waiting_for_review
+              key: review_queue
+            exp_annotations:
+              summary: Praxis Guard review queue is not converging
+              runbook_url: /runbooks/praxis-llm-guard-review-queue
+      - eval_time: 9m
+        alertname: PraxisGuardReviewQueueStalled
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '_ _ _ _ _ _ _ _ 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRuntimeObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeObservationMissing
+              severity: critical
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Code Runtime observation is missing
+              runbook_url: /runbooks/praxis-runtime-observation
+      - eval_time: 5m
+        alertname: PraxisRuntimeObservationMissing
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '2x8 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRuntimeOwnerUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeOwnerUnavailable
+              severity: critical
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_execution_unavailable
+            exp_annotations:
+              summary: Praxis Code Runtime is unavailable
+              runbook_url: /runbooks/praxis-runtime-availability
+      - eval_time: 6m
+        alertname: PraxisRuntimeOwnerUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '2x8 0x8'
+      - series: 'domainry_owner_dependency_state{owner="runtime",key="runtime.local_state",kind="local_state_store"}'
+        values: '2x8 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRuntimeDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeDependencyUnavailable
+              severity: critical
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_execution_unavailable
+              key: runtime.local_state
+            exp_annotations:
+              summary: A required Praxis Code Runtime dependency is unavailable
+              runbook_url: /runbooks/praxis-runtime-dependency
+      - eval_time: 6m
+        alertname: PraxisRuntimeDependencyUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_capacity_state{owner="runtime",key="runtime.runs"}'
+        values: '2x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRuntimeCapacityCritical
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeCapacityCritical
+              severity: warning
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_capacity_at_risk
+              key: runtime.runs
+            exp_annotations:
+              summary: Praxis Code Runtime capacity is critical or exhausted
+              runbook_url: /runbooks/praxis-runtime-capacity
+      - eval_time: 9m
+        alertname: PraxisRuntimeCapacityCritical
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_queue_state{owner="runtime",key="runtime.fact_outbox"}'
+        values: '3x14 1x8'
+      - series: 'domainry_owner_queue_depth{owner="runtime",key="runtime.fact_outbox"}'
+        values: '8x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRuntimeOutboxQueueStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeOutboxQueueStalled
+              severity: critical
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_outbox_delivery_delayed
+              key: runtime.fact_outbox
+            exp_annotations:
+              summary: A Praxis Code Runtime outbox or workspace event queue is not converging
+              runbook_url: /runbooks/praxis-runtime-queue
+      - eval_time: 9m
+        alertname: PraxisRuntimeOutboxQueueStalled
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_signal_availability{owner="runtime",signal_kind="dependency",key="runtime.message_admission"}'
+        values: '2x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRuntimeEvidenceUnknown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeEvidenceUnknown
+              severity: warning
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Code Runtime evidence is stale or unknown
+              runbook_url: /runbooks/praxis-runtime-observation
+      - eval_time: 9m
+        alertname: PraxisRuntimeEvidenceUnknown
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="runtime",module="praxis_code",topology="runtime"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_slo_objective{owner="runtime",key="runtime.run_lifecycle"}'
+        values: '0.99x22'
+      - series: 'domainry_owner_slo_total{owner="runtime",key="runtime.run_lifecycle"}'
+        values: '20x22'
+      - series: 'domainry_owner_slo_good{owner="runtime",key="runtime.run_lifecycle"}'
+        values: '18x14 20x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRuntimeSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRuntimeSLOBreaching
+              severity: warning
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_execution_degraded
+              key: runtime.run_lifecycle
+            exp_annotations:
+              summary: Praxis Code Runtime operation success is below its source-owned objective
+              runbook_url: /runbooks/praxis-runtime-slo
+      - eval_time: 9m
+        alertname: PraxisRuntimeSLOBreaching
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '_ _ _ _ _ _ _ _ 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisNodeObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeObservationMissing
+              severity: critical
+              owner: node
+              service: praxis-node
+              business_impact: node_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Node host observation is missing
+              runbook_url: /runbooks/praxis-node-observation
+      - eval_time: 5m
+        alertname: PraxisNodeObservationMissing
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '2x8 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisNodeOwnerUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeOwnerUnavailable
+              severity: critical
+              owner: node
+              service: praxis-node
+              business_impact: node_runtime_host_unavailable
+            exp_annotations:
+              summary: Praxis Node runtime host is unavailable
+              runbook_url: /runbooks/praxis-node-availability
+      - eval_time: 6m
+        alertname: PraxisNodeOwnerUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '2x8 0x8'
+      - series: 'domainry_owner_dependency_state{owner="node",key="control",kind="control_plane",required="true",state="unavailable"}'
+        values: '1x8 stale'
+      - series: 'domainry_owner_dependency_state{owner="node",key="control",kind="control_plane",required="true",state="available"}'
+        values: '_ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisNodeDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeDependencyUnavailable
+              severity: critical
+              owner: node
+              service: praxis-node
+              business_impact: node_runtime_host_unavailable
+              key: control
+            exp_annotations:
+              summary: A required Praxis Node dependency is unavailable
+              runbook_url: /runbooks/praxis-node-dependency
+      - eval_time: 6m
+        alertname: PraxisNodeDependencyUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_capacity_state{owner="node",key="disk",state="critical"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_capacity_state{owner="node",key="disk",state="normal"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisNodeCapacityCritical
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeCapacityCritical
+              severity: warning
+              owner: node
+              service: praxis-node
+              business_impact: node_capacity_at_risk
+              key: disk
+            exp_annotations:
+              summary: Praxis Node host capacity is critical or exhausted
+              runbook_url: /runbooks/praxis-node-capacity
+      - eval_time: 9m
+        alertname: PraxisNodeCapacityCritical
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_signal_availability{owner="node",kind="capacity",key="disk",availability="unknown"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_signal_availability{owner="node",kind="capacity",key="disk",availability="available"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisNodeEvidenceUnknown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeEvidenceUnknown
+              severity: warning
+              owner: node
+              service: praxis-node
+              business_impact: node_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Node evidence is stale or unknown
+              runbook_url: /runbooks/praxis-node-observation
+      - eval_time: 9m
+        alertname: PraxisNodeEvidenceUnknown
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="node",module="praxis_node",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_slo_objective{owner="node",key="ensure_runtime"}'
+        values: '0.99x22'
+      - series: 'domainry_owner_slo_total{owner="node",key="ensure_runtime"}'
+        values: '20x22'
+      - series: 'domainry_owner_slo_good{owner="node",key="ensure_runtime"}'
+        values: '18x14 20x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisNodeSLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisNodeSLOBreaching
+              severity: warning
+              owner: node
+              service: praxis-node
+              business_impact: node_runtime_operations_degraded
+              key: ensure_runtime
+            exp_annotations:
+              summary: Praxis Node operation success is below its source-owned objective
+              runbook_url: /runbooks/praxis-node-slo
+      - eval_time: 9m
+        alertname: PraxisNodeSLOBreaching
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '_ _ _ _ _ _ _ _ 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRelayObservationMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayObservationMissing
+              severity: critical
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Relay installation-level observation is missing
+              runbook_url: /runbooks/praxis-relay-observation
+      - eval_time: 5m
+        alertname: PraxisRelayObservationMissing
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '2x8 0x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRelayOwnerUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayOwnerUnavailable
+              severity: critical
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_tunnel_forwarding_unavailable
+            exp_annotations:
+              summary: Praxis Relay is unavailable
+              runbook_url: /runbooks/praxis-relay-availability
+      - eval_time: 6m
+        alertname: PraxisRelayOwnerUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '2x8 0x8'
+      - series: 'domainry_owner_dependency_state{owner="relay",key="identity_trust",kind="identity_trust",required="true",state="unavailable"}'
+        values: '1x8 stale'
+      - series: 'domainry_owner_dependency_state{owner="relay",key="identity_trust",kind="identity_trust",required="true",state="available"}'
+        values: '_ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PraxisRelayDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayDependencyUnavailable
+              severity: critical
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_trust_verification_unavailable
+              key: identity_trust
+            exp_annotations:
+              summary: A required Praxis Relay dependency is unavailable
+              runbook_url: /runbooks/praxis-relay-dependency
+      - eval_time: 6m
+        alertname: PraxisRelayDependencyUnavailable
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_capacity_state{owner="relay",key="stale_tunnels",state="critical"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_capacity_state{owner="relay",key="stale_tunnels",state="normal"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRelayCapacityCritical
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayCapacityCritical
+              severity: warning
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_capacity_at_risk
+              key: stale_tunnels
+            exp_annotations:
+              summary: Praxis Relay capacity is critical or exhausted
+              runbook_url: /runbooks/praxis-relay-capacity
+      - eval_time: 9m
+        alertname: PraxisRelayCapacityCritical
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_queue_state{owner="relay",key="node_outbound",state="not_converging"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_queue_state{owner="relay",key="node_outbound",state="stable"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+      - series: 'domainry_owner_queue_depth{owner="relay",key="node_outbound"}'
+        values: '12x14 0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRelayQueueBackpressure
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayQueueBackpressure
+              severity: critical
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_message_delivery_delayed
+              key: node_outbound
+            exp_annotations:
+              summary: A Praxis Relay delivery queue is experiencing sustained backpressure
+              runbook_url: /runbooks/praxis-relay-queue
+      - eval_time: 9m
+        alertname: PraxisRelayQueueBackpressure
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_signal_availability{owner="relay",kind="dependency",key="identity_trust",availability="stale"}'
+        values: '1x14 stale'
+      - series: 'domainry_owner_signal_availability{owner="relay",kind="dependency",key="identity_trust",availability="available"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRelayEvidenceUnknown
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelayEvidenceUnknown
+              severity: warning
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Relay evidence is stale or unknown
+              runbook_url: /runbooks/praxis-relay-observation
+      - eval_time: 9m
+        alertname: PraxisRelayEvidenceUnknown
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'domainry_owner_status{owner="relay",module="praxis_relay",topology="saas"}'
+        values: '1x14 0x8'
+      - series: 'domainry_owner_slo_objective{owner="relay",key="forward"}'
+        values: '0.99x22'
+      - series: 'domainry_owner_slo_total{owner="relay",key="forward"}'
+        values: '20x22'
+      - series: 'domainry_owner_slo_good{owner="relay",key="forward"}'
+        values: '18x14 20x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PraxisRelaySLOBreaching
+        exp_alerts:
+          - exp_labels:
+              alertname: PraxisRelaySLOBreaching
+              severity: warning
+              owner: relay
+              service: praxis-relay
+              business_impact: relay_tunnel_forwarding_degraded
+              key: forward
+            exp_annotations:
+              summary: Praxis Relay forwarding or ticket validation success is below its source-owned objective
+              runbook_url: /runbooks/praxis-relay-slo
+      - eval_time: 9m
+        alertname: PraxisRelaySLOBreaching
+        exp_alerts: []
