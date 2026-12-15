@@ -240,8 +240,43 @@ function DiagnosisSurface({ report, i18n, onSelect }: { report: DiagnosisReport;
 
 function DiagnosisDrawer({ host, diagnosis, i18n, expertLinksConfigured }: { host: PraxisMonitoringHost; expertLinksConfigured: boolean; diagnosis: DiagnosisCandidate; i18n: ReturnType<typeof createI18n> }) {
   const copy = diagnosisCopy(diagnosis, i18n);
+  const [snapBusy, setSnapBusy] = useState(false);
+  const [snapMsg, setSnapMsg] = useState<string>();
+  async function recordSnapshot() {
+    setSnapBusy(true);
+    setSnapMsg(undefined);
+    try {
+      const res = await host.request({
+        audience: "praxis-monitoring",
+        path: "/api/monitoring-operations/v1/diagnostics",
+        init: {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            target_service: diagnosis.owner || "praxis-monitoring",
+            category: diagnosis.code || "diagnosis_candidate",
+            severity: diagnosis.severity || "warning",
+            summary: `${metricName(diagnosis.component, i18n)} · ${copy.cause}`,
+            root_cause_hint: `${copy.check} | ${copy.resolve}`,
+          }),
+        },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setSnapMsg("已记录到运维诊断快照");
+    } catch (err) {
+      setSnapMsg(`记录失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSnapBusy(false);
+    }
+  }
   return <div className="pm-drawer-body">
-    <Status i18n={i18n} severity={diagnosis.severity} value={diagnosis.severity} />
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+      <Status i18n={i18n} severity={diagnosis.severity} value={diagnosis.severity} />
+      <Button variant="outline" disabled={snapBusy} onClick={() => void recordSnapshot()}>
+        {snapBusy ? "记录中..." : "生成诊断快照"}
+      </Button>
+    </div>
+    {snapMsg ? <p role="status" style={{ margin: "4px 0", fontSize: "12.5px", color: "#2563eb" }}>{snapMsg}</p> : null}
     <h2>{metricName(diagnosis.component, i18n)} · {copy.cause}</h2>
     <p>{copy.impact}</p>
     <div className="pm-failure-source">

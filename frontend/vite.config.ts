@@ -9,7 +9,7 @@ export default defineConfig({
     lib: {
       entry: "src/index.tsx",
       formats: ["es"],
-      fileName: () => "praxis-monitoring-module.v0.1.15.js",
+      fileName: () => "praxis-monitoring-module.v0.1.16.js",
     },
     outDir: "../backend/internal/httpapi/frontendmodule/assets",
     rollupOptions: { output: { inlineDynamicImports: true } },
