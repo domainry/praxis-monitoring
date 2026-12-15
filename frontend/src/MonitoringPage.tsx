@@ -40,12 +40,12 @@ export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; vie
   const conclusion = overview.status === "critical" ? i18n.t("criticalConclusion") : overview.status === "degraded" ? (overview.diagnosis.status === "incomplete" || overview.unknownOwnerCount > 0 ? i18n.t("unknownConclusion") : i18n.t("degradedConclusion")) : i18n.t("systemConverged");
   return <section className="pm-page">
     <header className="pm-page-header">
-      <div>
-        <div className={view === "pipeline" ? "praxis-title" : undefined}>
-          <h1>{pageTitle(view, i18n.t)}</h1>
-          {view === "pipeline" && <praxis-tip label={pageTitle(view, i18n.t)} text={i18n.t("pipelineIsolation")} />}
-        </div>
-        <p>{i18n.t(descriptions[view])}</p>
+      <div className="praxis-title">
+        <h1>{pageTitle(view, i18n.t)}</h1>
+        <praxis-tip
+          label={pageTitle(view, i18n.t)}
+          text={[i18n.t(descriptions[view]), view === "pipeline" ? i18n.t("pipelineIsolation") : ""].filter(Boolean).join("\n\n")}
+        />
       </div>
       <div className="pm-header-actions">
         <span>{i18n.t("observed")} <time dateTime={overview.generatedAt}>{i18n.date(overview.generatedAt)}</time></span>
