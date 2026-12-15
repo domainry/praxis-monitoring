@@ -85,7 +85,7 @@ func TestPoliciesDeclareExactAllowedQueryParameters(t *testing.T) {
 		"monitoring.diagnosis_link.read":    {"kind", "candidate_id"},
 		"monitoring.diagnosis.ai.read":      nil,
 		"monitoring.incident.timeline.read": {"alert_fingerprint", "alert_starts_at"},
-		"monitoring.maintenance.list":       nil,
+		"monitoring.maintenance.list":       {"page", "page_size"},
 	}
 	for _, policy := range policies {
 		want, ok := expected[policy.ID]
@@ -171,8 +171,8 @@ func (stubApplication) CancelMaintenance(_ context.Context, principal domain.Pri
 	}
 	return domain.MaintenanceWindow{WindowID: "maint_1", Status: domain.MaintenanceCancelled, Version: 2}, false, nil
 }
-func (stubApplication) ListMaintenance(context.Context, string) ([]domain.MaintenanceWindow, error) {
-	return nil, nil
+func (stubApplication) ListMaintenance(context.Context, string, int, int) ([]domain.MaintenanceWindow, int64, error) {
+	return nil, 0, nil
 }
 
 func TestHandlerTransportAllowsDeclaredQueriesAndRejectsLeadingZeroIfMatch(t *testing.T) {

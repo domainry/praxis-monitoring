@@ -24,6 +24,13 @@ func main() {
 		}
 		os.Exit(0)
 	}
+	if filepath.Base(os.Args[0]) == "praxis-prometheus-scraper" {
+		if err := composition.RunPrometheusScraperFromEnvironment(); err != nil {
+			slog.Error("praxis-prometheus-scraper stopped", "code", "scraper_failed")
+			os.Exit(1)
+		}
+		return
+	}
 	options, err := composition.LoadOptions()
 	if err == nil {
 		err = composition.Run(options)

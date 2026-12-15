@@ -1,7 +1,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { Check, ChevronDown, X } from "lucide-react";
-import { Children, Fragment, forwardRef, isValidElement, useCallback, useMemo, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type OptionHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Check, ChevronDown, MoreHorizontal, PanelRightClose, X } from "lucide-react";
+import { Children, Fragment, forwardRef, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type CSSProperties, type InputHTMLAttributes, type MouseEvent as ReactMouseEvent, type OptionHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 
 const EMPTY_SELECT_VALUE = "__pm_select_empty__";
 
@@ -146,20 +147,178 @@ export function Dialog({ open, onOpenChange, title, description, children }: { o
       <DialogPrimitive.Overlay className="pm-overlay" />
       <DialogPrimitive.Content className="pm-dialog">
         <div className="pm-dialog-header"><div><DialogPrimitive.Title>{title}</DialogPrimitive.Title><DialogPrimitive.Description>{description}</DialogPrimitive.Description></div><DialogPrimitive.Close asChild><Button variant="ghost" className="pm-icon-button" aria-label="Close"><X /></Button></DialogPrimitive.Close></div>
-        {children}
+        <div className="pm-dialog-content">{children}</div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   </DialogPrimitive.Root>;
 }
 
-export function Drawer({ open, onOpenChange, title, children }: { open: boolean; onOpenChange(value: boolean): void; title: string; children: ReactNode }) {
-  return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="pm-overlay" />
-      <DialogPrimitive.Content className="pm-drawer">
-        <div className="pm-dialog-header"><DialogPrimitive.Title>{title}</DialogPrimitive.Title><DialogPrimitive.Close asChild><Button variant="ghost" className="pm-icon-button" aria-label="Close"><X /></Button></DialogPrimitive.Close></div>
-        {children}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  </DialogPrimitive.Root>;
+let activeMonitoringInspectors = 0;
+
+export function Drawer({ open, onOpenChange, title, collapseLabel = "Collapse", children }: { open: boolean; onOpenChange(value: boolean): void; title: string; collapseLabel?: string; children: ReactNode }) {
+  const paneRef = useRef<HTMLElement>(null);
+  const [resizing, setResizing] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    activeMonitoringInspectors += 1;
+    document.documentElement.dataset.praxisInspectorOpen = "true";
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      onOpenChange(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      activeMonitoringInspectors = Math.max(0, activeMonitoringInspectors - 1);
+      if (activeMonitoringInspectors === 0) delete document.documentElement.dataset.praxisInspectorOpen;
+    };
+  }, [open, onOpenChange]);
+
+  function startResize(event: ReactMouseEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = paneRef.current?.getBoundingClientRect().width || 460;
+    setResizing(true);
+    function onMouseMove(moveEvent: MouseEvent) {
+      const next = Math.min(720, Math.max(340, Math.round(startWidth + (startX - moveEvent.clientX))));
+      document.documentElement.style.setProperty("--praxis-inspector-width", `${next}px`);
+    }
+    function onMouseUp() {
+      setResizing(false);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    }
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  }
+
+  function resetWidth() {
+    document.documentElement.style.setProperty("--praxis-inspector-width", "460px");
+  }
+
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
+    <aside ref={paneRef} className="praxis-inspector-pane pm-inspector" role="complementary" aria-label={title}>
+      <div
+        className="praxis-inspector-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        data-resizing={resizing ? "true" : undefined}
+        onMouseDown={startResize}
+        onDoubleClick={resetWidth}
+      />
+      <div className="pm-dialog-header">
+        <h2>{title}</h2>
+        <button type="button" className="pm-collapse-btn" onClick={() => onOpenChange(false)} aria-label={collapseLabel}>
+          <PanelRightClose aria-hidden="true" size={16} />
+          <span>{collapseLabel}</span>
+        </button>
+      </div>
+      {children}
+    </aside>,
+    document.body,
+  );
+}
+
+export interface RowActionItem {
+  key: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  variant?: "default" | "primary" | "danger";
+}
+
+export function RowActions({ actions, moreLabel, maxInline = 3 }: { actions: RowActionItem[]; moreLabel: string; maxInline?: number }) {
+  const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const inline = actions.slice(0, maxInline);
+  const overflow = actions.slice(maxInline);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    function onScroll() { setOpen(false); }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open]);
+
+  function toggleMenu(event: ReactMouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    if (open) { setOpen(false); return; }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect && (rect.width > 0 || rect.height > 0)) {
+      setMenuStyle({ position: "fixed", top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    } else {
+      setMenuStyle(undefined);
+    }
+    setOpen(true);
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="pm-row-actions"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
+    >
+      {inline.map((action) => (
+        <button
+          key={action.key}
+          type="button"
+          disabled={action.disabled}
+          className={`pm-row-action-btn${action.variant && action.variant !== "default" ? ` pm-row-action-btn--${action.variant}` : ""}`}
+          onClick={(event) => { event.stopPropagation(); action.onClick(); }}
+        >
+          {action.label}
+        </button>
+      ))}
+      {overflow.length > 0 && (
+        <div className="pm-row-actions-more">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="pm-row-action-btn pm-row-action-btn--icon"
+            aria-label={moreLabel}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={toggleMenu}
+          >
+            <MoreHorizontal aria-hidden="true" size={15} />
+          </button>
+          {open && (
+            <div className="pm-row-actions-menu" role="menu" style={menuStyle}>
+              {overflow.map((action) => (
+                <button
+                  key={action.key}
+                  type="button"
+                  role="menuitem"
+                  disabled={action.disabled}
+                  className={`pm-row-actions-item${action.variant === "danger" ? " pm-row-actions-item--danger" : ""}`}
+                  onClick={(event) => { event.stopPropagation(); setOpen(false); action.onClick(); }}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

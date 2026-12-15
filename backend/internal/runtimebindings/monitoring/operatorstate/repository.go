@@ -603,22 +603,40 @@ func (repository *Repository) CancelMaintenanceWindow(ctx context.Context, princ
 }
 
 func (repository *Repository) ListMaintenanceWindows(ctx context.Context, tenantID string, now time.Time) ([]domain.MaintenanceWindow, error) {
+	items, _, err := repository.ListMaintenanceWindowsPage(ctx, tenantID, now, 1, 500)
+	return items, err
+}
+
+func (repository *Repository) ListMaintenanceWindowsPage(ctx context.Context, tenantID string, now time.Time, page, pageSize int) ([]domain.MaintenanceWindow, int64, error) {
+	if page < 1 || pageSize < 1 || pageSize > 500 {
+		return nil, 0, domain.ErrInvalid
+	}
+	countStatement, countArguments, err := query.NewSelectBuilder(repository.renderer, maintenanceTable).
+		Projections(query.Project(query.CountAll())).
+		Where(query.Equal("tenant_id", tenantID)).Build()
+	if err != nil {
+		return nil, 0, err
+	}
+	var total int64
+	if err = repository.database.QueryRowContext(ctx, countStatement, countArguments...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	statement, arguments, err := query.NewSelectBuilder(repository.renderer, maintenanceTable).
 		Columns("window_id", "tenant_id", "owner", "service_name", "alert_name", "reason", "starts_at_ms", "ends_at_ms", "created_by", "created_at_ms", "cancelled_at_ms", "status", "version", "alertmanager_id").
-		Where(query.Equal("tenant_id", tenantID)).OrderBy(query.Descending("starts_at_ms")).Limit(500).Build()
+		Where(query.Equal("tenant_id", tenantID)).OrderBy(query.Descending("starts_at_ms")).Limit(pageSize).Offset((page - 1) * pageSize).Build()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	rows, err := repository.database.QueryContext(ctx, statement, arguments...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	values := make([]domain.MaintenanceWindow, 0)
 	for rows.Next() {
 		value, scanErr := scanMaintenance(rows)
 		if scanErr != nil {
-			return nil, scanErr
+			return nil, 0, scanErr
 		}
 		if value.Status == domain.MaintenanceScheduled && !now.Before(value.StartsAt) {
 			value.Status = domain.MaintenanceActive
@@ -629,12 +647,12 @@ func (repository *Repository) ListMaintenanceWindows(ctx context.Context, tenant
 		values = append(values, value)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err = repository.attachSilenceSync(ctx, values, tenantID); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return values, nil
+	return values, total, nil
 }
 
 func (repository *Repository) claim(ctx context.Context, principal domain.Principal, operation, rawKey, requestDigest, resourceID string, now time.Time) (ormdriver.Transaction, bool, string, error) {

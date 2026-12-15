@@ -59,3 +59,7 @@ Action blue only marks interactive emphasis. Red is reserved for firing/failed/d
 - Focus rings are at least 3px and never clipped. Keyboard order follows task priority.
 - State never relies on color alone. Charts have text summaries and tables.
 - Radix Dialog supplies focus trap, Escape behavior, `aria-modal`, labelled descriptions and focus restoration.
+
+## Console integration
+
+One task heading and observation time per view. The overview uses a full-width conclusion and counts, adjacent diagnosis and dependencies, then ranked capacity utilization. Detailed signal lists share search, status filtering, pagination and field labels on narrow screens. No successful SLO verdict without a measured success rate and an objective. Use the console's 24px heading and 12px minimum metadata. The trace form and maintenance dialogs validate their date ranges and retain entered values on errors.

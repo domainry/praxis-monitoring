@@ -110,6 +110,11 @@ func Open(config Config) (*Builder, error) {
 	return &Builder{maximumWindow: window, profiles: profiles}, nil
 }
 
+func (builder *Builder) Configured(tenantID string) bool {
+	_, exists := builder.profiles[tenantID]
+	return exists
+}
+
 func (builder *Builder) Build(_ context.Context, tenantID string, request domain.ExpertLinkRequest, now time.Time) (domain.ExpertLink, error) {
 	if builder == nil || !tenantIDPattern.MatchString(tenantID) || request.Validate() != nil || now.IsZero() {
 		return domain.ExpertLink{}, domain.ErrInvalidExpertLink

@@ -200,6 +200,7 @@ export interface Overview {
   dependencies: Dependency[];
   sloInputs: SLOInput[];
   alerts: AlertFeed;
+  expertLinksConfigured: boolean;
   pipeline: PipelineSnapshot;
 }
 
@@ -222,7 +223,7 @@ export interface ExpertLink {
 }
 
 export class ApiFailure extends Error {
-  constructor(readonly status: number, readonly code: string) {
+  constructor(readonly status: number, readonly code: string, readonly requestID?: string) {
     super(code);
     this.name = "ApiFailure";
   }
@@ -231,7 +232,7 @@ export class ApiFailure extends Error {
 const basePath = "/api/monitoring-management/v1";
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,190}$/;
 const fingerprint = /^[a-f0-9]{16}$/;
-const traceID = /^(?!0{32}$)[a-f0-9]{32}$/;
+export const traceIDPattern = /^(?!0{32}$)[a-f0-9]{32}$/;
 const stableKey = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
 const alertName = /^[A-Za-z][A-Za-z0-9_.:-]{0,190}$/;
 const isoDate = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
@@ -247,7 +248,7 @@ export async function readOverview(host: PraxisMonitoringHost, signal?: AbortSig
 }
 
 export async function readExpertLink(host: PraxisMonitoringHost, input: ExpertLinkInput, signal?: AbortSignal): Promise<ExpertLink> {
-  if ((input.kind !== "trace" && input.kind !== "logs") || !traceID.test(input.traceID) || !stableKey.test(input.service) ||
+  if ((input.kind !== "trace" && input.kind !== "logs") || !traceIDPattern.test(input.traceID) || !stableKey.test(input.service) ||
       !Number.isFinite(input.startsAt.getTime()) || !Number.isFinite(input.endsAt.getTime()) || input.endsAt <= input.startsAt) {
     throw new ApiFailure(400, "invalid_request");
   }
@@ -345,15 +346,30 @@ export async function createMaintenance(host: PraxisMonitoringHost, input: Maint
   parseMaintenance(await responseJSON(response));
 }
 
-export async function readMaintenance(host: PraxisMonitoringHost, signal?: AbortSignal): Promise<MaintenanceWindow[]> {
+export interface MaintenanceWindowPage {
+  items: MaintenanceWindow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export async function readMaintenance(host: PraxisMonitoringHost, page = 1, pageSize = 20, signal?: AbortSignal): Promise<MaintenanceWindowPage> {
+  if (!positiveInteger(page) || !positiveInteger(pageSize) || pageSize > 100) throw new ApiFailure(400, "invalid_request");
+  const parameters = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   const response = await host.request({
     audience: monitoringAudience,
-    path: `${basePath}/maintenance-windows`,
+    path: `${basePath}/maintenance-windows?${parameters.toString()}`,
     init: { method: "GET", headers: { Accept: "application/json" }, signal },
   });
   const value = await responseJSON(response);
-  if (!isRecord(value) || !exactKeys(value, ["items"]) || !boundedArray(value.items, 500)) invalidResponse();
-  return value.items.map(parseMaintenance);
+  if (!isRecord(value) || !exactKeys(value, ["items", "total", "page", "page_size"]) || !boundedArray(value.items, 100) ||
+      !nonNegativeInteger(value.total) || !positiveInteger(value.page) || !positiveInteger(value.page_size)) invalidResponse();
+  return {
+    items: value.items.map(parseMaintenance),
+    total: value.total as number,
+    page: value.page as number,
+    pageSize: value.page_size as number,
+  };
 }
 
 export async function cancelMaintenance(host: PraxisMonitoringHost, value: MaintenanceWindow, signal?: AbortSignal): Promise<MaintenanceWindow> {
@@ -389,11 +405,15 @@ async function command(host: PraxisMonitoringHost, path: string, body: Record<st
 async function responseJSON(response: Response): Promise<unknown> {
   if (!response.ok) {
     let code = "unavailable";
+    let requestID = response.headers.get("X-Request-ID");
     try {
       const body = await boundedJSON(response);
-      if (isRecord(body) && exactKeys(body, ["code"]) && typeof body.code === "string" && stableKey.test(body.code.replaceAll("_", "."))) code = body.code;
-    } catch { /* stable fallback */ }
-    throw new ApiFailure(response.status, code);
+      if (isRecord(body)) {
+        if (typeof body.code === "string" && body.code.length <= 128 && stableKey.test(body.code)) code = body.code;
+        if (typeof body.request_id === "string" && identifier.test(body.request_id)) requestID = body.request_id;
+      }
+    } catch { /* Proxy errors can have an empty or non-JSON body. */ }
+    throw new ApiFailure(response.status, code, requestID && identifier.test(requestID) ? requestID : undefined);
   }
   return boundedJSON(response);
 }
@@ -409,8 +429,8 @@ async function boundedJSON(response: Response): Promise<unknown> {
 }
 
 function parseOverview(value: unknown): Overview {
-  const keys = ["generated_at", "status", "target_count", "healthy_owner_count", "unknown_owner_count", "diagnosis", "capacities", "queues", "dependencies", "slo_inputs", "alerts", "pipeline"];
-  if (!isRecord(value) || !exactKeys(value, keys) || !validDate(value.generated_at) ||
+  const keys = ["generated_at", "status", "target_count", "healthy_owner_count", "unknown_owner_count", "diagnosis", "capacities", "queues", "dependencies", "slo_inputs", "alerts", "pipeline", "expert_links_configured"];
+  if (!isRecord(value) || !exactKeys(value, keys) || !validDate(value.generated_at) || typeof value.expert_links_configured !== "boolean" ||
       (value.status !== "healthy" && value.status !== "degraded" && value.status !== "critical") ||
       !nonNegativeInteger(value.target_count) || !nonNegativeInteger(value.healthy_owner_count) || !nonNegativeInteger(value.unknown_owner_count) ||
       !boundedArray(value.capacities, 2048) || !boundedArray(value.queues, 2048) ||
@@ -421,6 +441,7 @@ function parseOverview(value: unknown): Overview {
     diagnosis: parseDiagnosisReport(value.diagnosis), capacities: value.capacities.map(parseCapacity),
     queues: value.queues.map(parseQueue), dependencies: value.dependencies.map(parseDependency), sloInputs: value.slo_inputs.map(parseSLOInput),
     alerts: parseAlertFeed(value.alerts),
+    expertLinksConfigured: value.expert_links_configured,
     pipeline: parsePipeline(value.pipeline),
   };
 }

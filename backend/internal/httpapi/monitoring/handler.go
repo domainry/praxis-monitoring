@@ -31,7 +31,7 @@ type Application interface {
 	AppendNote(context.Context, domain.Principal, string, time.Time, string, string, domain.ManagementSecurityEvent) (domain.OperatorNote, bool, error)
 	CreateMaintenance(context.Context, domain.Principal, string, string, string, string, time.Time, time.Time, string, domain.ManagementSecurityEvent) (domain.MaintenanceWindow, bool, error)
 	CancelMaintenance(context.Context, domain.Principal, string, uint64, string, domain.ManagementSecurityEvent) (domain.MaintenanceWindow, bool, error)
-	ListMaintenance(context.Context, string) ([]domain.MaintenanceWindow, error)
+	ListMaintenance(context.Context, string, int, int) ([]domain.MaintenanceWindow, int64, error)
 }
 
 type SecurityStore interface {
@@ -42,7 +42,10 @@ type SecurityStore interface {
 type Clock interface{ Now() time.Time }
 
 type maintenanceListResponse struct {
-	Items []domain.MaintenanceWindow `json:"items"`
+	Items    []domain.MaintenanceWindow `json:"items"`
+	Total    int64                      `json:"total"`
+	Page     int                        `json:"page"`
+	PageSize int                        `json:"page_size"`
 }
 
 type Dependencies struct {
@@ -144,8 +147,13 @@ func (handler *Handler) serve(response http.ResponseWriter, request *http.Reques
 		value, err := handler.application.Overview(request.Context(), principal.TenantID)
 		handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
 	case "maintenance_list":
-		value, err := handler.application.ListMaintenance(request.Context(), principal.TenantID)
-		handler.writeResult(response, request, policy, principal, http.StatusOK, maintenanceListResponse{Items: value}, false, err)
+		page, pageSize, err := parseMaintenancePaginationQuery(request)
+		if err != nil {
+			handler.reject(response, request, policy, principal, http.StatusBadRequest, "invalid_request", "query_invalid")
+			return
+		}
+		items, total, err := handler.application.ListMaintenance(request.Context(), principal.TenantID, page, pageSize)
+		handler.writeResult(response, request, policy, principal, http.StatusOK, maintenanceListResponse{Items: items, Total: total, Page: page, PageSize: pageSize}, false, err)
 	case "expert_link":
 		input, err := parseExpertLinkRequest(request)
 		if err != nil {
@@ -570,6 +578,27 @@ func writeError(response http.ResponseWriter, status int, code string) {
 func digest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
+}
+
+func parseMaintenancePaginationQuery(request *http.Request) (int, int, error) {
+	query := request.URL.Query()
+	page := 1
+	pageSize := 20
+	if raw := strings.TrimSpace(query.Get("page")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			return 0, 0, errors.New("page is invalid")
+		}
+		page = parsed
+	}
+	if raw := strings.TrimSpace(query.Get("page_size")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			return 0, 0, errors.New("page_size is invalid")
+		}
+		pageSize = parsed
+	}
+	return page, pageSize, nil
 }
 
 func requestOriginDigest(request *http.Request) string {

@@ -155,16 +155,17 @@ type AlertFeed struct {
 }
 
 type Overview struct {
-	GeneratedAt       time.Time               `json:"generated_at"`
-	Status            string                  `json:"status"`
-	TargetCount       int                     `json:"target_count"`
-	HealthyOwnerCount int                     `json:"healthy_owner_count"`
-	UnknownOwnerCount int                     `json:"unknown_owner_count"`
-	Diagnosis         DiagnosisReport         `json:"diagnosis"`
-	Capacities        []CapacityObservation   `json:"capacities"`
-	Queues            []QueueObservation      `json:"queues"`
-	Dependencies      []DependencyObservation `json:"dependencies"`
-	SLOInputs         []SLOInput              `json:"slo_inputs"`
-	Alerts            AlertFeed               `json:"alerts"`
-	Pipeline          PipelineSnapshot        `json:"pipeline"`
+	GeneratedAt           time.Time               `json:"generated_at"`
+	Status                string                  `json:"status"`
+	TargetCount           int                     `json:"target_count"`
+	HealthyOwnerCount     int                     `json:"healthy_owner_count"`
+	UnknownOwnerCount     int                     `json:"unknown_owner_count"`
+	Diagnosis             DiagnosisReport         `json:"diagnosis"`
+	Capacities            []CapacityObservation   `json:"capacities"`
+	Queues                []QueueObservation      `json:"queues"`
+	Dependencies          []DependencyObservation `json:"dependencies"`
+	SLOInputs             []SLOInput              `json:"slo_inputs"`
+	Alerts                AlertFeed               `json:"alerts"`
+	ExpertLinksConfigured bool                    `json:"expert_links_configured"`
+	Pipeline              PipelineSnapshot        `json:"pipeline"`
 }

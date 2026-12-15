@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const output = resolve(root, "../backend/internal/httpapi/frontendmodule/assets");
-const entry = "praxis-monitoring-module.v0.1.1.js";
-const moduleBasePath = "/praxis/modules/praxis-monitoring/0.1.1";
+const entry = "praxis-monitoring-module.v0.1.12.js";
+const moduleBasePath = "/praxis/modules/praxis-monitoring/0.1.12";
 const bytes = await readFile(resolve(output, entry));
 const source = bytes.toString("utf8");
 for (const forbidden of ["process.env.NODE_ENV", "sourceMappingURL=", "BEGIN PRIVATE KEY", "Authorization: Bearer", "@layer base{", ":root,:host{", "*,:after,:before,::backdrop", "button,input,select,optgroup,textarea", ".visible{", ".fixed{", ".container{"]) {
@@ -29,7 +29,7 @@ const descriptor = {
   schema: "praxis-console-source-module-v1",
   module_key: "praxis-monitoring",
   owner_service: "praxis-monitoring",
-  version: "0.1.1",
+  version: "0.1.12",
   shell_contract_version: "praxis-console-shell-v1",
   frontend_entry: `${moduleBasePath}/${entry}`,
   content_digest_sha256: digest,

@@ -185,7 +185,7 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 	}
 	var scraper *scrapecredentials.Refresher
 	metricTargets := collector.MetricCredentialTargets()
-	if len(metricTargets) > 0 {
+	if len(metricTargets) > 0 && options.ScrapeCredentials.Directory != "" {
 		scrapeIssuer, issuerErr := serviceidentity.NewClient(serviceidentity.ClientConfig{
 			Endpoint: options.Identity.Endpoint, ApplicationKey: "praxis-prometheus-scraper",
 			KeyID: options.ScraperWorkloadKeyID, PrivateKeyFile: options.ScraperWorkloadPrivateKeyFile,
@@ -245,7 +245,12 @@ type monitoringApplication struct {
 }
 
 func (application monitoringApplication) Overview(ctx context.Context, tenantID string) (monitoringhandlers.Overview, error) {
-	return monitoringhandlers.BuildOverview(ctx, application, tenantID, application.operator.Now())
+	overview, err := monitoringhandlers.BuildOverview(ctx, application, tenantID, application.operator.Now())
+	if err != nil {
+		return monitoringhandlers.Overview{}, err
+	}
+	overview.ExpertLinksConfigured = application.expertLinks.Configured(tenantID)
+	return overview, nil
 }
 
 func (application monitoringApplication) AIDiagnosis(ctx context.Context, tenantID string) (monitoringdomain.DiagnosisWithAI, error) {
@@ -287,8 +292,8 @@ func (application monitoringApplication) CancelMaintenance(ctx context.Context, 
 	return operatorhandlers.CancelMaintenanceWindow(ctx, application.operator, principal, windowID, expectedVersion, idempotencyKey, successAudit)
 }
 
-func (application monitoringApplication) ListMaintenance(ctx context.Context, tenantID string) ([]domain.MaintenanceWindow, error) {
-	return application.operator.ListMaintenanceWindows(ctx, tenantID, application.operator.Now())
+func (application monitoringApplication) ListMaintenance(ctx context.Context, tenantID string, page, pageSize int) ([]domain.MaintenanceWindow, int64, error) {
+	return application.operator.ListMaintenanceWindowsPage(ctx, tenantID, application.operator.Now(), page, pageSize)
 }
 
 func (application monitoringApplication) Collect(ctx context.Context, tenantID string) []monitoringdomain.TargetSnapshot {

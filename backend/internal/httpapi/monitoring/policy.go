@@ -35,7 +35,7 @@ var managementPolicies = []endpointPolicy{
 	readPolicy("monitoring.diagnosis_link.read", ManagementBasePath+"/diagnosis-links", CapabilityExpertLinkRead, "diagnosis_expert_link", []string{"kind", "candidate_id"}),
 	readPolicy("monitoring.diagnosis.ai.read", ManagementBasePath+"/diagnosis/ai", CapabilityOverviewRead, "diagnosis_ai", nil),
 	readPolicy("monitoring.incident.timeline.read", ManagementBasePath+"/alerts/incident-timeline", CapabilityOverviewRead, "incident_timeline", []string{"alert_fingerprint", "alert_starts_at"}),
-	readPolicy("monitoring.maintenance.list", ManagementBasePath+"/maintenance-windows", CapabilityMaintenanceManage, "maintenance_list", nil),
+	readPolicy("monitoring.maintenance.list", ManagementBasePath+"/maintenance-windows", CapabilityMaintenanceManage, "maintenance_list", []string{"page", "page_size"}),
 	writePolicy(domain.ManagementPolicyAlertAcknowledge, ManagementBasePath+"/alerts/acknowledgements", CapabilityAlertAcknowledge, "acknowledge", false, fields(
 		field("/alert_fingerprint", protocol.ManagementContentOpaqueID, true, 16),
 		field("/alert_starts_at", protocol.ManagementContentOpaqueID, true, 40),
