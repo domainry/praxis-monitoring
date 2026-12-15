@@ -177,7 +177,7 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 	}
 	var businessOps http.Handler
 	if opsStore, opsErr := operations.NewStore(os.Getenv("PRAXIS_MONITORING_OPS_DB")); opsErr == nil {
-		businessOps, _ = operationsapi.NewRoutes(identity.Authenticator(), opsStore)
+		businessOps, _ = operationsapi.NewRoutes(identity.Authenticator(), opsStore, liveTelemetryProbe{collector: application})
 	}
 	router, err := httpapi.NewRouter(httpapi.RouterDependencies{
 		PermissionUsages: usageRoutes,
@@ -321,6 +321,47 @@ func (application monitoringApplication) QueryExemplar(ctx context.Context, tena
 
 func (application monitoringApplication) Diagnose(ctx context.Context, tenantID string, evidence monitoringdomain.AIDiagnosisEvidence, now time.Time) monitoringdomain.AIDiagnosisResult {
 	return application.aiDiagnosis.Diagnose(ctx, tenantID, evidence, now)
+}
+
+type liveTelemetryProbe struct {
+	collector monitoringApplication
+}
+
+func (p liveTelemetryProbe) Probe(ctx context.Context, tenantID string) (bool, bool, int) {
+	snapshots := p.collector.Collect(ctx, tenantID)
+	if len(snapshots) == 0 {
+		return false, false, 0
+	}
+	knownCount := 0
+	healthy := true
+	backlog := 0
+	for _, snap := range snapshots {
+		if snap.FailureCode != "" {
+			healthy = false
+			continue
+		}
+		knownCount++
+		if len(snap.Envelope.Errors) > 0 {
+			healthy = false
+		}
+		for _, owner := range snap.Envelope.Owners {
+			if owner.Status == monitoringdomain.OwnerStatusUnavailable || owner.Status == monitoringdomain.OwnerStatusDegraded {
+				healthy = false
+			}
+			for _, q := range owner.Queues {
+				if q.Depth != nil && *q.Depth > 0 {
+					backlog += int(*q.Depth)
+				}
+				if q.DeadLetterCount != nil && *q.DeadLetterCount > 0 {
+					backlog += int(*q.DeadLetterCount)
+				}
+			}
+		}
+	}
+	if knownCount == 0 {
+		return false, false, backlog
+	}
+	return true, healthy, backlog
 }
 
 func (application monitoringApplication) Build(ctx context.Context, tenantID string, request monitoringdomain.ExpertLinkRequest, now time.Time) (monitoringdomain.ExpertLink, error) {

@@ -1,6 +1,7 @@
 package operationsapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,13 +14,18 @@ import (
 
 const BasePath = "/api/monitoring-operations/v1"
 
+// TelemetryProbe supplies real live upstream health and queue depth for O01 diagnostics.
+type TelemetryProbe interface {
+	Probe(ctx context.Context, tenantID string) (upstreamKnown bool, upstreamHealthy bool, queueBacklog int)
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operations.Store) (http.Handler, error) {
+func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operations.Store, probe TelemetryProbe) (http.Handler, error) {
 	if authenticator == nil || store == nil {
 		return nil, errors.New("operations API authenticator and store are required")
 	}
@@ -35,7 +41,11 @@ func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operatio
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
-		items := store.CollectDiagnostics(principal.TenantID, true, 0)
+		upstreamKnown, upstreamHealthy, queueBacklog := false, false, 0
+		if probe != nil {
+			upstreamKnown, upstreamHealthy, queueBacklog = probe.Probe(r.Context(), principal.TenantID)
+		}
+		items := store.CollectDiagnostics(principal.TenantID, upstreamKnown, upstreamHealthy, queueBacklog)
 		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
 	})
 
@@ -56,11 +66,14 @@ func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operatio
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
 			return
 		}
-		res, err := store.ExecuteDataControl(principal.TenantID, principal.UserID, body.CommandID, body.Action, body.TargetID, body.ExpectedRevision, body.Concurrency)
+		res, err := store.ExecuteDataControl(r.Context(), principal.TenantID, principal.UserID, body.CommandID, body.Action, body.TargetID, body.ExpectedRevision, body.Concurrency)
 		if err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, operations.ErrConflict) {
+			switch {
+			case errors.Is(err, operations.ErrConflict):
 				status = http.StatusConflict
+			case errors.Is(err, operations.ErrTargetUnavailable):
+				status = http.StatusBadGateway
 			}
 			writeJSON(w, status, map[string]any{"error": err.Error()})
 			return
@@ -80,6 +93,10 @@ func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operatio
 			return
 		}
 		body.TenantID = principal.TenantID
+		// Derive owner_service from trusted identity if authenticated as a service/application principal
+		if trustedService := trustedCallerService(principal); trustedService != "" {
+			body.OwnerService = trustedService
+		}
 		saved, err := store.UpsertSchedule(body)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -94,15 +111,20 @@ func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operatio
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
-		var body struct {
-			OwnerService string `json:"owner_service"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		res, err := store.RecoverDeadLetterRun(principal.TenantID, strings.TrimSpace(body.OwnerService), r.PathValue("run_id"))
+		// O03: NEVER trust owner_service from request body — derive strictly from verified principal!
+		callerService := trustedCallerService(principal)
+		res, err := store.RecoverDeadLetterRun(r.Context(), principal.TenantID, callerService, r.PathValue("run_id"))
 		if err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, operations.ErrForbidden) {
+			switch {
+			case errors.Is(err, operations.ErrForbidden):
 				status = http.StatusForbidden
+			case errors.Is(err, operations.ErrNotFound):
+				status = http.StatusNotFound
+			case errors.Is(err, operations.ErrConflict):
+				status = http.StatusConflict
+			case errors.Is(err, operations.ErrRerunExecutorError):
+				status = http.StatusBadGateway
 			}
 			writeJSON(w, status, map[string]any{"error": err.Error()})
 			return
@@ -111,4 +133,8 @@ func NewRoutes(authenticator identitysdk.PrincipalAuthenticator, store *operatio
 	})
 
 	return authMiddleware.Authenticate(mux), nil
+}
+
+func trustedCallerService(principal identitysdk.Principal) string {
+	return strings.TrimSpace(principal.UserID)
 }
