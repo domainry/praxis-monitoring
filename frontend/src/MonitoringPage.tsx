@@ -392,7 +392,7 @@ function ControlsSurface({ host, revision }: { host: PraxisMonitoringHost; revis
 	return <section className="pm-evidence-section">
 		{state.status === "loading" && <ModuleState icon={<Activity />} text={i18n.t("loading")} />}
 		{state.status === "error" && <ModuleState error icon={<AlertTriangle />} text={failureMessage(state.error, i18n)} action={<Button variant="outline" onClick={() => void load()}>{i18n.t("retry")}</Button>} />}
-		{state.status === "ready" && state.items.length > 0 && <SignalList values={state.items} i18n={i18n} status={item => item.status}
+		{state.status === "ready" && state.items.length > 0 && <SignalList values={state.items} i18n={i18n} paginate={false} status={item => item.status}
       search={item => [item.owner, item.serviceName, item.alertName].join(" ")}
       label={status => maintenanceState(status as MaintenanceWindow["status"], i18n)}>
       {items => <div className="pm-table-wrap" data-praxis-records><table className="pm-table"><thead><tr><th>{i18n.t("owner")}</th><th>{i18n.t("maintenanceScope")}</th><th>{i18n.t("state")}</th><th>{i18n.t("silenceState")}</th><th>{i18n.t("startsAt")}</th><th>{i18n.t("endsAt")}</th><th className="pm-actions-col">{i18n.t("actions")}</th></tr></thead><tbody>{items.map((value) => {

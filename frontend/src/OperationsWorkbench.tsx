@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { monitoringAudience, type PraxisMonitoringHost } from "./contracts";
-import { Button, Input } from "./components/ui";
+import { Button, Input, Select, SelectOption } from "./components/ui";
 
 interface DiagnosticItem {
   snapshot_id: string;
@@ -41,10 +41,12 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
   const [diagnostics, setDiagnostics] = useState<DiagnosticItem[]>([]);
   const [diagTotal, setDiagTotal] = useState(0);
   const [diagPage, setDiagPage] = useState(1);
+  const [diagPageSize, setDiagPageSize] = useState(20);
 
   const [controls, setControls] = useState<DataControlItem[]>([]);
   const [ctrlTotal, setCtrlTotal] = useState(0);
   const [ctrlPage, setCtrlPage] = useState(1);
+  const [ctrlPageSize, setCtrlPageSize] = useState(20);
   const [ctrlAction, setCtrlAction] = useState("reconcile");
   const [ctrlTarget, setCtrlTarget] = useState("praxis-llm-usage");
   const [ctrlReason, setCtrlReason] = useState("");
@@ -52,6 +54,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [schedTotal, setSchedTotal] = useState(0);
   const [schedPage, setSchedPage] = useState(1);
+  const [schedPageSize, setSchedPageSize] = useState(20);
 
   const loadTab = useCallback(async () => {
     setLoading(true);
@@ -60,7 +63,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
       if (tab === "diagnostics") {
         const res = await host.request({
           audience: monitoringAudience,
-          path: `/api/monitoring-operations/v1/diagnostics?page=${diagPage}&page_size=20`,
+          path: `/api/monitoring-operations/v1/diagnostics?page=${diagPage}&page_size=${diagPageSize}`,
           init: { method: "GET", headers: { Accept: "application/json" } },
         });
         const data = await res.json() as { items?: DiagnosticItem[]; total?: number; error?: string };
@@ -70,7 +73,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
       } else if (tab === "data_control") {
         const res = await host.request({
           audience: monitoringAudience,
-          path: `/api/monitoring-operations/v1/data-control?page=${ctrlPage}&page_size=20`,
+          path: `/api/monitoring-operations/v1/data-control?page=${ctrlPage}&page_size=${ctrlPageSize}`,
           init: { method: "GET", headers: { Accept: "application/json" } },
         });
         const data = await res.json() as { items?: DataControlItem[]; total?: number; error?: string };
@@ -80,7 +83,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
       } else {
         const res = await host.request({
           audience: monitoringAudience,
-          path: `/api/monitoring-operations/v1/schedules?page=${schedPage}&page_size=20`,
+          path: `/api/monitoring-operations/v1/schedules?page=${schedPage}&page_size=${schedPageSize}`,
           init: { method: "GET", headers: { Accept: "application/json" } },
         });
         const data = await res.json() as { items?: ScheduleItem[]; total?: number; error?: string };
@@ -93,7 +96,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
     } finally {
       setLoading(false);
     }
-  }, [host, tab, diagPage, ctrlPage, schedPage]);
+  }, [host, tab, diagPage, diagPageSize, ctrlPage, ctrlPageSize, schedPage, schedPageSize]);
 
   useEffect(() => {
     void loadTab();
@@ -208,29 +211,40 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
           <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
             <Button onClick={() => { void runDiagnosticProbe(); }} disabled={loading}>生成诊断快照</Button>
           </div>
-          <table className="pm-table" style={{ width: "100%" }}>
-            <thead><tr><th>快照 ID</th><th>服务</th><th>分类</th><th>级别</th><th>摘要</th><th>时间</th></tr></thead>
-            <tbody>
-              {diagnostics.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无诊断快照</td></tr> : null}
-              {diagnostics.map((item) => (
-                <tr key={item.snapshot_id}>
-                  <td><code>{item.snapshot_id}</code></td>
-                  <td>{item.target_service}</td>
-                  <td>{item.category}</td>
-                  <td><span className="pm-badge">{item.severity}</span></td>
-                  <td>{item.summary}</td>
-                  <td>{item.created_at}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", fontSize: "12px" }}>
-            <span>共 {diagTotal} 条 · 第 {diagPage} 页</span>
-            <div style={{ display: "flex", gap: "6px" }}>
-              <Button variant="outline" disabled={diagPage <= 1 || loading} onClick={() => setDiagPage((p) => Math.max(1, p - 1))}>上一页</Button>
-              <Button variant="outline" disabled={diagPage * 20 >= diagTotal || loading} onClick={() => setDiagPage((p) => p + 1)}>下一页</Button>
-            </div>
+          <div className="pm-table-wrap" data-praxis-records>
+            <table className="pm-table">
+              <thead><tr><th>快照 ID</th><th>服务</th><th>分类</th><th>级别</th><th>摘要</th><th>时间</th></tr></thead>
+              <tbody>
+                {diagnostics.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无诊断快照</td></tr> : null}
+                {diagnostics.map((item) => (
+                  <tr key={item.snapshot_id}>
+                    <td><code>{item.snapshot_id}</code></td>
+                    <td>{item.target_service}</td>
+                    <td>{item.category}</td>
+                    <td><span className="pm-badge">{item.severity}</span></td>
+                    <td>{item.summary}</td>
+                    <td>{item.created_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+          <footer className="pm-pagination">
+            <span>共 {diagTotal} 条 · 第 {diagPage} / {Math.max(1, Math.ceil(diagTotal / diagPageSize))} 页</span>
+            <div className="pm-pagination__controls">
+              <label>
+                <span>每页条数</span>
+                <Select aria-label="每页条数" value={String(diagPageSize)} onChange={e => { setDiagPageSize(Number(e.target.value)); setDiagPage(1); }}>
+                  <SelectOption value="10">10</SelectOption>
+                  <SelectOption value="20">20</SelectOption>
+                  <SelectOption value="50">50</SelectOption>
+                  <SelectOption value="100">100</SelectOption>
+                </Select>
+              </label>
+              <Button variant="outline" disabled={diagPage <= 1 || loading} onClick={() => setDiagPage((p) => Math.max(1, p - 1))}>上一页</Button>
+              <Button variant="outline" disabled={diagPage * diagPageSize >= diagTotal || loading} onClick={() => setDiagPage((p) => p + 1)}>下一页</Button>
+            </div>
+          </footer>
         </div>
       ) : null}
 
@@ -247,61 +261,83 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
             <Input value={ctrlReason} onChange={(e) => setCtrlReason(e.target.value)} placeholder="操作原因（必填，审计留痕）" />
             <Button type="submit" disabled={loading}>执行指令</Button>
           </form>
-          <table className="pm-table" style={{ width: "100%" }}>
-            <thead><tr><th>指令 ID</th><th>动作</th><th>目标服务</th><th>原因</th><th>状态</th><th>操作人</th></tr></thead>
-            <tbody>
-              {controls.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无数据控制指令记录</td></tr> : null}
-              {controls.map((item) => (
-                <tr key={item.command_id}>
-                  <td><code>{item.command_id}</code></td>
-                  <td><span className="pm-badge">{item.action}</span></td>
-                  <td>{item.target_service}</td>
-                  <td>{item.reason}</td>
-                  <td><span className="pm-badge">{item.status}</span></td>
-                  <td>{item.created_by}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", fontSize: "12px" }}>
-            <span>共 {ctrlTotal} 条 · 第 {ctrlPage} 页</span>
-            <div style={{ display: "flex", gap: "6px" }}>
-              <Button variant="outline" disabled={ctrlPage <= 1 || loading} onClick={() => setCtrlPage((p) => Math.max(1, p - 1))}>上一页</Button>
-              <Button variant="outline" disabled={ctrlPage * 20 >= ctrlTotal || loading} onClick={() => setCtrlPage((p) => p + 1)}>下一页</Button>
-            </div>
+          <div className="pm-table-wrap" data-praxis-records>
+            <table className="pm-table">
+              <thead><tr><th>指令 ID</th><th>动作</th><th>目标服务</th><th>原因</th><th>状态</th><th>操作人</th></tr></thead>
+              <tbody>
+                {controls.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无数据控制指令记录</td></tr> : null}
+                {controls.map((item) => (
+                  <tr key={item.command_id}>
+                    <td><code>{item.command_id}</code></td>
+                    <td><span className="pm-badge">{item.action}</span></td>
+                    <td>{item.target_service}</td>
+                    <td>{item.reason}</td>
+                    <td><span className="pm-badge">{item.status}</span></td>
+                    <td>{item.created_by}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+          <footer className="pm-pagination">
+            <span>共 {ctrlTotal} 条 · 第 {ctrlPage} / {Math.max(1, Math.ceil(ctrlTotal / ctrlPageSize))} 页</span>
+            <div className="pm-pagination__controls">
+              <label>
+                <span>每页条数</span>
+                <Select aria-label="每页条数" value={String(ctrlPageSize)} onChange={e => { setCtrlPageSize(Number(e.target.value)); setCtrlPage(1); }}>
+                  <SelectOption value="10">10</SelectOption>
+                  <SelectOption value="20">20</SelectOption>
+                  <SelectOption value="50">50</SelectOption>
+                  <SelectOption value="100">100</SelectOption>
+                </Select>
+              </label>
+              <Button variant="outline" disabled={ctrlPage <= 1 || loading} onClick={() => setCtrlPage((p) => Math.max(1, p - 1))}>上一页</Button>
+              <Button variant="outline" disabled={ctrlPage * ctrlPageSize >= ctrlTotal || loading} onClick={() => setCtrlPage((p) => p + 1)}>下一页</Button>
+            </div>
+          </footer>
         </div>
       ) : null}
 
       {tab === "schedules" ? (
         <div>
-          <table className="pm-table" style={{ width: "100%" }}>
-            <thead><tr><th>任务 ID</th><th>名称</th><th>Cron</th><th>目标服务</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody>
-              {schedules.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无受控调度任务</td></tr> : null}
-              {schedules.map((item) => (
-                <tr key={item.task_id}>
-                  <td><code>{item.task_id}</code></td>
-                  <td>{item.name}</td>
-                  <td><code>{item.cron_expr}</code></td>
-                  <td>{item.target_service}</td>
-                  <td><span className="pm-badge">{item.status}</span></td>
-                  <td>
-                    {item.last_run_id && item.last_run_status === "dead_letter" ? (
-                      <Button variant="outline" disabled={loading} onClick={() => { void recoverRun(item.last_run_id!); }}>恢复死信</Button>
-                    ) : <span>-</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", fontSize: "12px" }}>
-            <span>共 {schedTotal} 条 · 第 {schedPage} 页</span>
-            <div style={{ display: "flex", gap: "6px" }}>
-              <Button variant="outline" disabled={schedPage <= 1 || loading} onClick={() => setSchedPage((p) => Math.max(1, p - 1))}>上一页</Button>
-              <Button variant="outline" disabled={schedPage * 20 >= schedTotal || loading} onClick={() => setSchedPage((p) => p + 1)}>下一页</Button>
-            </div>
+          <div className="pm-table-wrap" data-praxis-records>
+            <table className="pm-table">
+              <thead><tr><th>任务 ID</th><th>名称</th><th>Cron</th><th>目标服务</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                {schedules.length === 0 ? <tr><td colSpan={6} style={{ textAlign: "center", padding: "16px", color: "#64748b" }}>暂无受控调度任务</td></tr> : null}
+                {schedules.map((item) => (
+                  <tr key={item.task_id}>
+                    <td><code>{item.task_id}</code></td>
+                    <td>{item.name}</td>
+                    <td><code>{item.cron_expr}</code></td>
+                    <td>{item.target_service}</td>
+                    <td><span className="pm-badge">{item.status}</span></td>
+                    <td>
+                      {item.last_run_id && item.last_run_status === "dead_letter" ? (
+                        <Button variant="outline" disabled={loading} onClick={() => { void recoverRun(item.last_run_id!); }}>恢复死信</Button>
+                      ) : <span>-</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+          <footer className="pm-pagination">
+            <span>共 {schedTotal} 条 · 第 {schedPage} / {Math.max(1, Math.ceil(schedTotal / schedPageSize))} 页</span>
+            <div className="pm-pagination__controls">
+              <label>
+                <span>每页条数</span>
+                <Select aria-label="每页条数" value={String(schedPageSize)} onChange={e => { setSchedPageSize(Number(e.target.value)); setSchedPage(1); }}>
+                  <SelectOption value="10">10</SelectOption>
+                  <SelectOption value="20">20</SelectOption>
+                  <SelectOption value="50">50</SelectOption>
+                  <SelectOption value="100">100</SelectOption>
+                </Select>
+              </label>
+              <Button variant="outline" disabled={schedPage <= 1 || loading} onClick={() => setSchedPage((p) => Math.max(1, p - 1))}>上一页</Button>
+              <Button variant="outline" disabled={schedPage * schedPageSize >= schedTotal || loading} onClick={() => setSchedPage((p) => p + 1)}>下一页</Button>
+            </div>
+          </footer>
         </div>
       ) : null}
     </section>

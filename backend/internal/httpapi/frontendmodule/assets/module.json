@@ -2,11 +2,11 @@
   "schema": "praxis-console-source-module-v1",
   "module_key": "praxis-monitoring",
   "owner_service": "praxis-monitoring",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "shell_contract_version": "praxis-console-shell-v1",
-  "frontend_entry": "/praxis/modules/praxis-monitoring/0.1.13/praxis-monitoring-module.v0.1.13.js",
-  "content_digest_sha256": "04cae0f1b598b972c6c7fa10f7f1ae035f03e120149de4696652e46478f78b89",
-  "integrity": "sha256-BMrg8bWYuXLGx/oQ9/GuA18D4SAUneRpZlLkZHj3i4k=",
+  "frontend_entry": "/praxis/modules/praxis-monitoring/0.1.14/praxis-monitoring-module.v0.1.14.js",
+  "content_digest_sha256": "df9a968fbdd01fce8ca1ba447e0fbe57e11a952b5d7058f9d62892a3049086f6",
+  "integrity": "sha256-35qWj73QH86MobpEfg++V+EalStdcFj51iiSowSQhvY=",
   "routes": [
     {
       "path": "/monitoring/overview",

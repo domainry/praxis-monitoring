@@ -3,7 +3,7 @@ import { MonitoringPage } from "./MonitoringPage";
 import { assertHost, monitoringCapabilities, type MountedPraxisMonitoringModule, type MonitoringView, type PraxisMonitoringHost } from "./contracts";
 import styles from "./styles.css?inline";
 
-const styleMarker = "praxis-monitoring-module-v0.1.13";
+const styleMarker = "praxis-monitoring-module-v0.1.14";
 let mountCount = 0;
 
 type Mount = (container: HTMLElement, host: PraxisMonitoringHost) => MountedPraxisMonitoringModule;
@@ -42,7 +42,7 @@ function ensureStyles(): void {
 }
 
 window.__PRAXIS_CONSOLE_SOURCE_MODULE_REGISTRY_V1__?.register({
-  moduleKey: "praxis-monitoring", ownerService: "praxis-monitoring", version: "0.1.13",
+  moduleKey: "praxis-monitoring", ownerService: "praxis-monitoring", version: "0.1.14",
   exports: { mountPraxisMonitoringOverview, mountPraxisMonitoringServices, mountPraxisMonitoringCapacity, mountPraxisMonitoringQueues, mountPraxisMonitoringDependencies, mountPraxisMonitoringSLO, mountPraxisMonitoringAlerts, mountPraxisMonitoringDiagnosis, mountPraxisMonitoringTraces, mountPraxisMonitoringControls, mountPraxisMonitoringPipeline },
 });
 
