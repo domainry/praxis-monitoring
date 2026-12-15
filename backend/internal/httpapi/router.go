@@ -11,17 +11,19 @@ import (
 	"github.com/domainry/praxis-monitoring/internal/httpapi/frontendmodule"
 	"github.com/domainry/praxis-monitoring/internal/httpapi/middleware"
 	httpmonitoring "github.com/domainry/praxis-monitoring/internal/httpapi/monitoring"
+	"github.com/domainry/praxis-monitoring/internal/httpapi/operationsapi"
 	"github.com/domainry/praxis-monitoring/internal/httpapi/ops"
 )
 
 type RouterDependencies struct {
-	PermissionUsages  http.Handler
-	Health            http.Handler
-	Management        http.Handler
-	BrowserIdentity   http.Handler
-	FrontendModule    http.Handler
-	Operations        http.Handler
-	DurationHistogram middleware.DurationObserver
+	PermissionUsages   http.Handler
+	Health             http.Handler
+	Management         http.Handler
+	BrowserIdentity    http.Handler
+	FrontendModule     http.Handler
+	Operations         http.Handler
+	BusinessOperations http.Handler
+	DurationHistogram  middleware.DurationObserver
 }
 
 func NewRouter(dependencies RouterDependencies) (http.Handler, error) {
@@ -40,6 +42,9 @@ func NewRouter(dependencies RouterDependencies) (http.Handler, error) {
 	router.Handle(ops.MetricsPath, dependencies.Operations)
 	router.Handle(monitoringsdk.InternalDescriptorPath, dependencies.Operations)
 	router.Handle(monitoringsdk.InternalSnapshotPath, dependencies.Operations)
+	if dependencies.BusinessOperations != nil {
+		router.Handle(operationsapi.BasePath+"/", dependencies.BusinessOperations)
+	}
 	if dependencies.DurationHistogram != nil {
 		return middleware.ObserveHTTPExemplars(router, dependencies.DurationHistogram, classifyRouteLabel), nil
 	}

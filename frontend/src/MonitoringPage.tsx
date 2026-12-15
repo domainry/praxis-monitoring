@@ -12,6 +12,7 @@ import type { MessageKey } from "./locales/types";
 import { traceIDPattern, acknowledgeAlert, appendOperatorNote, cancelMaintenance, createMaintenance, readDiagnosisLink, readExpertLink, readIncidentTimeline, readMaintenance, readOverview, type ActiveAlert, type DiagnosisCandidate, type DiagnosisReport, type ExpertLink, type ExpertLinkKind, type IncidentTimeline, type MaintenanceWindow, type Overview, type PipelineComponent, type SLOInput } from "./project-client";
 import { MetricName } from "./components/MetricName";
 import { evidenceName, metricName, formatDuration, formatValue, signalLabel, sloMetrics } from "./presenters";
+import { OperationsWorkbench } from "./OperationsWorkbench";
 
 export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; view: MonitoringView }) {
   const i18n = useMemo(() => createI18n(host.locale), [host.locale]);
@@ -78,7 +79,7 @@ export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; vie
     {view === "dependencies" && <DependencySurface overview={overview} i18n={i18n} onInspect={setInspectedSignal} />}
     {view === "slo" && <SLOSurface values={overview.sloInputs} i18n={i18n} onInspect={setInspectedSignal} />}
     {view === "alerts" && <AlertSurface overview={overview} i18n={i18n} onSelect={setSelectedAlert} />}
-    {view === "diagnosis" && <DiagnosisSurface report={overview.diagnosis} i18n={i18n} onSelect={setSelected} />}
+    {view === "diagnosis" && <><DiagnosisSurface report={overview.diagnosis} i18n={i18n} onSelect={setSelected} /><OperationsWorkbench host={host} /></>}
     {view === "services" && <ServiceSurface overview={overview} i18n={i18n} onSelect={setSelected} />}
     {view === "traces" && (overview.expertLinksConfigured
       ? <TraceEntrySurface host={host} overview={overview} />

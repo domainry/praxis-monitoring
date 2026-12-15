@@ -18,13 +18,13 @@ import (
 )
 
 const (
-	ModuleBasePath = "/praxis/modules/praxis-monitoring/0.1.12"
+	ModuleBasePath = "/praxis/modules/praxis-monitoring/0.1.13"
 	manifestPath   = ModuleBasePath + "/module.json"
-	assetName      = "praxis-monitoring-module.v0.1.12.js"
+	assetName      = "praxis-monitoring-module.v0.1.13.js"
 	assetPath      = ModuleBasePath + "/" + assetName
 )
 
-//go:embed assets/module.json assets/praxis-monitoring-module.v0.1.12.js
+//go:embed assets/module.json assets/praxis-monitoring-module.v0.1.13.js
 var distribution embed.FS
 
 type descriptor struct {
@@ -124,7 +124,7 @@ func validateDescriptor(value descriptor, asset []byte) error {
 		{"/monitoring/pipeline", "mountPraxisMonitoringPipeline", capability},
 	}
 	if value.Schema != "praxis-console-source-module-v1" || value.ModuleKey != "praxis-monitoring" || value.OwnerService != "praxis-monitoring" ||
-		value.Version != "0.1.12" || value.ShellContractVersion != "praxis-console-shell-v1" || value.FrontendEntry != assetPath || value.MinimumConsoleVersion != "0.1.0" ||
+		value.Version != "0.1.13" || value.ShellContractVersion != "praxis-console-shell-v1" || value.FrontendEntry != assetPath || value.MinimumConsoleVersion != "0.1.0" ||
 		len(value.Routes) != len(expectedRoutes) || len(value.Navigation) != 11 || len(value.APIBindings) != 1 || !exactStrings(value.Locales, []string{"en-US", "zh-CN", "ja-JP"}) {
 		return errors.New("descriptor identity is invalid")
 	}

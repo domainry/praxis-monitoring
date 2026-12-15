@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
@@ -21,7 +22,9 @@ import (
 	browseridentity "github.com/domainry/praxis-monitoring/internal/httpapi/browseridentity"
 	frontendmodule "github.com/domainry/praxis-monitoring/internal/httpapi/frontendmodule"
 	httpmonitoring "github.com/domainry/praxis-monitoring/internal/httpapi/monitoring"
+	"github.com/domainry/praxis-monitoring/internal/httpapi/operationsapi"
 	"github.com/domainry/praxis-monitoring/internal/httpapi/ops"
+	"github.com/domainry/praxis-monitoring/internal/operations"
 	"github.com/domainry/praxis-monitoring/internal/runtimebindings/monitoring/aidiagnosis"
 	alertmanagerbindings "github.com/domainry/praxis-monitoring/internal/runtimebindings/monitoring/alertmanager"
 	"github.com/domainry/praxis-monitoring/internal/runtimebindings/monitoring/grafanalinks"
@@ -172,10 +175,14 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 		closeHost()
 		return nil, err
 	}
+	var businessOps http.Handler
+	if opsStore, opsErr := operations.NewStore(os.Getenv("PRAXIS_MONITORING_OPS_DB")); opsErr == nil {
+		businessOps, _ = operationsapi.NewRoutes(identity.Authenticator(), opsStore)
+	}
 	router, err := httpapi.NewRouter(httpapi.RouterDependencies{
 		PermissionUsages: usageRoutes,
 		Health:           health, Management: management, BrowserIdentity: browserRoutes,
-		FrontendModule: frontendRoutes, Operations: opsRoutes,
+		FrontendModule: frontendRoutes, Operations: opsRoutes, BusinessOperations: businessOps,
 		DurationHistogram: durationHistogram,
 	})
 	if err != nil {
