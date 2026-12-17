@@ -39,24 +39,29 @@ type TokenIssuer interface {
 }
 
 type Config struct {
-	Development     bool
-	Enabled         bool
-	Endpoint        string
-	Audience        string
-	NetworkScope    string
-	Timeout         time.Duration
-	CacheMaxEntries int
-	CacheTTL        time.Duration
+	RuntimeDir          string
+	GatewayPublicOrigin string
+	Development         bool
+	Enabled             bool
+	Endpoint            string
+	Audience            string
+	NetworkScope        string
+	Timeout             time.Duration
+	CacheMaxEntries     int
+	CacheTTL            time.Duration
 }
 
 type Client struct {
-	enabled    bool
-	endpoint   *url.URL
-	audience   string
-	issuer     TokenIssuer
-	httpClient *http.Client
-	timeout    time.Duration
-	cache      *BoundedCache
+	local       bool
+	runtimeDir  string
+	proofOrigin string
+	enabled     bool
+	endpoint    *url.URL
+	audience    string
+	issuer      TokenIssuer
+	httpClient  *http.Client
+	timeout     time.Duration
+	cache       *BoundedCache
 }
 
 func ConfigFromEnvironment(development bool) Config {
@@ -80,14 +85,16 @@ func ConfigFromEnvironment(development bool) Config {
 		}
 	}
 	return Config{
-		Development:     development,
-		Enabled:         enabled,
-		Endpoint:        strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_ENDPOINT")),
-		Audience:        strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_AUDIENCE")),
-		NetworkScope:    strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_NETWORK_SCOPE")),
-		Timeout:         timeout,
-		CacheMaxEntries: cacheMaxEntries,
-		CacheTTL:        cacheTTL,
+		GatewayPublicOrigin: strings.TrimSpace(os.Getenv("PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN")),
+		RuntimeDir:          strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_RUNTIME_DIR")),
+		Development:         development,
+		Enabled:             enabled,
+		Endpoint:            strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_ENDPOINT")),
+		Audience:            strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_AUDIENCE")),
+		NetworkScope:        strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_AI_DIAGNOSIS_NETWORK_SCOPE")),
+		Timeout:             timeout,
+		CacheMaxEntries:     cacheMaxEntries,
+		CacheTTL:            cacheTTL,
 	}
 }
 
@@ -103,7 +110,7 @@ func Open(config Config, issuer TokenIssuer) (*Client, error) {
 	if audience != "" && !stableKeyPattern.MatchString(audience) {
 		return nil, errors.New("AI diagnosis audience is invalid")
 	}
-	if audience == "" && !(config.Development && scope == "loopback_development") {
+	if config.RuntimeDir == "" && audience == "" && !(config.Development && scope == "loopback_development") {
 		return nil, errors.New("AI diagnosis production profile requires service identity")
 	}
 	if audience != "" && issuer == nil {
@@ -113,19 +120,44 @@ func Open(config Config, issuer TokenIssuer) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if config.RuntimeDir != "" && (audience != "" || endpoint.Path != "" || scope == "public") {
+		return nil, errors.New("gateway requires private origin and runtime identity only")
+	}
+	proofOrigin := endpoint.String()
+	if config.RuntimeDir != "" && config.GatewayPublicOrigin != "" {
+		// The Gateway authenticates the public URI even when transport uses an internal address.
+		public, err := url.Parse(config.GatewayPublicOrigin)
+		if err != nil || public.Scheme != "https" || public.Hostname() == "" || public.User != nil || public.Opaque != "" ||
+			public.RawQuery != "" || public.ForceQuery || strings.Contains(config.GatewayPublicOrigin, "#") ||
+			(public.Path != "" && public.Path != "/") || public.RawPath != "" ||
+			(public.Port() != "" && public.Port() != "443") || strings.HasSuffix(public.Host, ":") {
+			return nil, errors.New("invalid public gateway origin for diagnosis")
+		}
+		host := strings.ToLower(strings.TrimSuffix(public.Hostname(), "."))
+		if host == "" {
+			return nil, errors.New("invalid public gateway hostname")
+		}
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		proofOrigin = "https://" + host
+	}
+	local := config.Development && scope == "loopback_development" && config.RuntimeDir == "" && audience == "" && endpoint.Path == "/v1/chat/completions"
 	timeout := config.Timeout
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
-	if timeout > maximumTimeout {
-		timeout = maximumTimeout
+	if local {
+		timeout = min(timeout, 25*time.Second)
+	} else {
+		timeout = min(timeout, maximumTimeout)
 	}
 	httpClient, err := directHTTPClient(endpoint, timeout, config.Development, scope)
 	if err != nil {
 		return nil, err
 	}
 	return &Client{
-		enabled:    true,
+		local: local, enabled: true, runtimeDir: config.RuntimeDir, proofOrigin: proofOrigin,
 		endpoint:   endpoint,
 		audience:   audience,
 		issuer:     issuer,
@@ -159,6 +191,14 @@ func (client *Client) Diagnose(ctx context.Context, tenantID string, evidence do
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "evidence_invalid"}
 	}
 	cacheKey := tenantID + ":" + evidenceHash
+	var binding gatewayBinding
+	if client.runtimeDir != "" {
+		binding, err = client.binding(tenantID)
+		if err != nil {
+			return domain.AIDiagnosisResult{Status: domain.AIDiagnosisUnavailable, Reason: "binding_unavailable"}
+		}
+		cacheKey += ":" + binding.Workspace + ":" + binding.Route + ":" + binding.Revision
+	}
 	if cached, hit := client.cache.Get(cacheKey, now); hit {
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisAvailable, Advisory: &cached}
 	}
@@ -171,7 +211,14 @@ func (client *Client) Diagnose(ctx context.Context, tenantID string, evidence do
 	callCtx, cancel := context.WithTimeout(ctx, client.timeout)
 	defer cancel()
 
-	request, err := http.NewRequestWithContext(callCtx, http.MethodPost, client.endpoint.String(), bytes.NewReader(body))
+	var request *http.Request
+	if client.runtimeDir != "" {
+		request, err = client.gatewayRequest(callCtx, binding, body)
+	} else if client.local {
+		request, err = localRequest(callCtx, client.endpoint.String(), evidence)
+	} else {
+		request, err = http.NewRequestWithContext(callCtx, http.MethodPost, client.endpoint.String(), bytes.NewReader(body))
+	}
 	if err != nil {
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisUnavailable, Reason: "upstream_error"}
 	}
@@ -203,6 +250,23 @@ func (client *Client) Diagnose(ctx context.Context, tenantID string, evidence do
 	}
 	defer clear(payload)
 
+	if client.runtimeDir != "" || client.local {
+		var result struct {
+			Choices []struct{ Message struct{ Content string } }
+		}
+		if json.Unmarshal(payload, &result) != nil || len(result.Choices) != 1 {
+			return domain.AIDiagnosisResult{Status: domain.AIDiagnosisUnavailable, Reason: "upstream_error"}
+		}
+		payload = []byte(result.Choices[0].Message.Content)
+		defer clear(payload)
+	}
+	if client.local {
+		payload, err = localOutput(payload, evidence)
+		if err != nil {
+			return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "schema_invalid"}
+		}
+		defer clear(payload)
+	}
 	advisory, err := domain.ParseStrictAIDiagnosisOutput(payload, evidence, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrAIDiagnosisQuarantined) {
@@ -211,6 +275,12 @@ func (client *Client) Diagnose(ctx context.Context, tenantID string, evidence do
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "schema_invalid"}
 	}
 
+	if client.runtimeDir != "" {
+		if len(advisory.EvidenceCodes) == 0 || len(advisory.SuggestedSteps) == 0 {
+			return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "schema_invalid"}
+		}
+		advisory.Model = binding.Route
+	}
 	client.cache.Put(cacheKey, advisory, now)
 	return domain.AIDiagnosisResult{Status: domain.AIDiagnosisAvailable, Advisory: &advisory}
 }

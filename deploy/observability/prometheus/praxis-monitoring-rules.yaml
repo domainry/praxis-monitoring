@@ -11,7 +11,9 @@ groups:
       - record: praxis:monitoring:pipeline_component_up
         expr: min by (job) (up{job=~"prometheus|alertmanager|otel-collector|tempo|loki|grafana"})
       - record: praxis:monitoring:prometheus_rule_failures_5m
-        expr: sum(increase({job="prometheus",__name__=~"prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total"}[5m]))
+        expr: (sum(increase(prometheus_rule_evaluation_failures_total{job="prometheus"}[5m])) or vector(0))
+      - record: praxis:monitoring:prometheus_rule_missed_iterations_5m
+        expr: (sum(increase(prometheus_rule_group_iterations_missed_total{job="prometheus"}[5m])) or vector(0))
       - record: praxis:monitoring:collector_delivery_failures_5m
         expr: sum(increase({job="otel-collector",__name__=~"otelcol_receiver_refused_spans|otelcol_exporter_enqueue_failed_spans|otelcol_exporter_send_failed_spans"}[5m]))
       - record: praxis:monitoring:collector_queue_utilization
@@ -286,7 +288,18 @@ groups:
           service: prometheus
           business_impact: monitoring_evidence_unavailable
         annotations:
-          summary: Prometheus rule evaluation is failing or missing iterations
+          summary: Prometheus rule evaluation is failing
+          runbook_url: /runbooks/praxis-monitoring-pipeline
+      - alert: PraxisMonitoringPrometheusRuleIterationsMissed
+        expr: praxis:monitoring:prometheus_rule_missed_iterations_5m > 0
+        for: 2m
+        labels:
+          severity: critical
+          owner: monitoring
+          service: prometheus
+          business_impact: monitoring_evidence_unavailable
+        annotations:
+          summary: Prometheus skipped scheduled rule evaluations. Check CPU and disk pressure and rule group duration
           runbook_url: /runbooks/praxis-monitoring-pipeline
       - alert: PraxisMonitoringAlertmanagerDeliveryFailing
         expr: |
@@ -801,7 +814,9 @@ groups:
           summary: Praxis Guard success is below its source-owned objective
           runbook_url: /runbooks/praxis-llm-guard-slo
       - alert: PraxisRuntimeObservationMissing
-        expr: absent(domainry_owner_status{owner="runtime"})
+        expr: |
+          (absent(domainry_owner_status{owner="runtime"}) unless on() (sum(praxis_runtime_expected) == 0))
+          or on() (max(praxis_runtime_scrape_success == bool 0) == 1)
         for: 2m
         labels:
           severity: critical

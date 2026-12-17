@@ -179,3 +179,17 @@ func TestBuildAIDiagnosisQuarantinesInjectionAndUpstreamErrorsNeverOverrideDeter
 		})
 	}
 }
+
+func TestSelectedAlertUsesOnlyItsOwnNumericEvidence(t *testing.T) {
+	stub := &stubAIDiagnosisCapabilities{result: domain.AIDiagnosisResult{Status: domain.AIDiagnosisAvailable}}
+	a := domain.ActiveAlert{AlertName: "PraxisGuardReviewQueueStalled", Owner: "guard", Severity: domain.SeverityWarning}
+	AnalyzeAlert(context.Background(), stub, "tenant", a, nil, time.Now())
+	if stub.called != 0 {
+		t.Fatal("no observations must not trigger inference")
+	}
+	metrics := []domain.DiagnosisEvidenceValue{{Key: "pending_reviews", Value: 9, Unit: "count"}}
+	got := AnalyzeAlert(context.Background(), stub, "tenant", a, metrics, time.Now())
+	if stub.called != 1 || stub.evidence.DiagnosisCode != "praxisguardreviewqueuestalled" || !reflect.DeepEqual(stub.evidence.Metrics, metrics) || got.AI.Status != domain.AIDiagnosisQuarantined {
+		t.Fatalf("invalid alert analysis: %+v", got)
+	}
+}

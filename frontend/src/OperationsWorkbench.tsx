@@ -33,6 +33,7 @@ interface ScheduleItem {
 }
 
 export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
+  const panel = React.useId();
   const [tab, setTab] = useState<"diagnostics" | "data_control" | "schedules">("diagnostics");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -193,16 +194,17 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
     <section className="pm-evidence-section" aria-label="企业运维诊断与数据修复" style={{ marginTop: "20px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 600 }}>企业运维工作台（O01-O03）</h2>
+          <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 600 }}>企业运维工作台</h2>
           <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--pm-muted, #64748b)" }}>诊断快照、数据修复/暂停/重放与调度死信恢复</p>
         </div>
-        <div style={{ display: "flex", gap: "6px" }}>
-          <Button variant={tab === "diagnostics" ? "primary" : "outline"} onClick={() => setTab("diagnostics")}>诊断快照</Button>
-          <Button variant={tab === "data_control" ? "primary" : "outline"} onClick={() => setTab("data_control")}>数据修复控制</Button>
-          <Button variant={tab === "schedules" ? "primary" : "outline"} onClick={() => setTab("schedules")}>调度与死信恢复</Button>
-        </div>
       </header>
-
+      <div data-praxis-tabs role="tablist" aria-label="企业运维工作台">
+        {([["diagnostics", "诊断快照"], ["data_control", "数据修复控制"], ["schedules", "调度与死信恢复"]] as const).map(([key, title]) => (
+          <button key={key} type="button" role="tab" id={`${panel}-${key}`} aria-controls={panel}
+            aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{title}</button>
+        ))}
+      </div>
+      <div role="tabpanel" id={panel} aria-labelledby={`${panel}-${tab}`}>
       {notice ? <div role="status" style={{ padding: "8px 12px", marginBottom: "10px", borderRadius: "6px", background: "#ecfdf5", color: "#065f46", fontSize: "13px" }}>{notice}</div> : null}
       {error ? <div role="alert" style={{ padding: "8px 12px", marginBottom: "10px", borderRadius: "6px", background: "#fef2f2", color: "#991b1b", fontSize: "13px" }}>{error}</div> : null}
 
@@ -251,12 +253,12 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
       {tab === "data_control" ? (
         <div>
           <form onSubmit={submitDataControl} style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", marginBottom: "12px" }}>
-            <select aria-label="控制动作" value={ctrlAction} onChange={(e) => setCtrlAction(e.target.value)} style={{ height: "34px", borderRadius: "6px", border: "1px solid #cbd5e1", padding: "0 8px", fontSize: "13px" }}>
-              <option value="pause">暂停写入 (pause)</option>
-              <option value="resume">恢复写入 (resume)</option>
-              <option value="reconcile">数据对账修复 (reconcile)</option>
-              <option value="replay">事件重放 (replay)</option>
-            </select>
+            <Select aria-label="控制动作" value={ctrlAction} onChange={(e) => setCtrlAction(e.target.value)}>
+              <SelectOption value="pause">暂停写入 (pause)</SelectOption>
+              <SelectOption value="resume">恢复写入 (resume)</SelectOption>
+              <SelectOption value="reconcile">数据对账修复 (reconcile)</SelectOption>
+              <SelectOption value="replay">事件重放 (replay)</SelectOption>
+            </Select>
             <Input value={ctrlTarget} onChange={(e) => setCtrlTarget(e.target.value)} placeholder="目标服务 (如 praxis-llm-usage)" />
             <Input value={ctrlReason} onChange={(e) => setCtrlReason(e.target.value)} placeholder="操作原因（必填，审计留痕）" />
             <Button type="submit" disabled={loading}>执行指令</Button>
@@ -340,6 +342,7 @@ export function OperationsWorkbench({ host }: { host: PraxisMonitoringHost }) {
           </footer>
         </div>
       ) : null}
+      </div>
     </section>
   );
 }

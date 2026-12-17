@@ -1,7 +1,8 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, MoreHorizontal, PanelRightClose, X } from "lucide-react";
-import { Children, Fragment, forwardRef, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type CSSProperties, type InputHTMLAttributes, type MouseEvent as ReactMouseEvent, type OptionHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Children, Fragment, forwardRef, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type MouseEvent as ReactMouseEvent, type OptionHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 
 const EMPTY_SELECT_VALUE = "__pm_select_empty__";
@@ -63,7 +64,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 );
 Button.displayName = "Button";
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className = "", ...props }, ref) => <input ref={ref} className={`pm-input ${className}`.trim()} {...props} />);
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className = "", ...props }, ref) => {
+  if (props.type === "datetime-local") {
+    const { id, value, name, min, max, required, disabled, onChange } = props;
+    return <praxis-date config={{
+      mode: "datetime-local", id, name, required, disabled, label: props["aria-label"],
+      value: value?.toString(), min: min?.toString(), max: max?.toString(),
+      onPick(next: string) {
+        const target = { value: next, name, id };
+        onChange?.({ target, currentTarget: target } as ChangeEvent<HTMLInputElement>);
+      },
+    }} />;
+  }
+  return <input ref={ref} className={`pm-input ${className}`.trim()} {...props} />;
+});
 Input.displayName = "Input";
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className = "", ...props }, ref) => <textarea ref={ref} className={`pm-textarea ${className}`.trim()} {...props} />);
@@ -233,46 +247,21 @@ export interface RowActionItem {
 
 export function RowActions({ actions, moreLabel, maxInline = 3 }: { actions: RowActionItem[]; moreLabel: string; maxInline?: number }) {
   const [open, setOpen] = useState(false);
-  const [menuStyle, setMenuStyle] = useState<CSSProperties>();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const inline = actions.slice(0, maxInline);
   const overflow = actions.slice(maxInline);
 
   useEffect(() => {
     if (!open) return;
-    function onPointerDown(event: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    function onScroll(event: Event) {
+      if (event.target instanceof Element && event.target.closest(".pm-row-actions-menu")) return;
+      setOpen(false);
     }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    function onScroll() { setOpen(false); }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
     window.addEventListener("scroll", onScroll, true);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", onScroll, true);
-    };
+    return () => window.removeEventListener("scroll", onScroll, true);
   }, [open]);
-
-  function toggleMenu(event: ReactMouseEvent<HTMLButtonElement>) {
-    event.stopPropagation();
-    if (open) { setOpen(false); return; }
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect && (rect.width > 0 || rect.height > 0)) {
-      setMenuStyle({ position: "fixed", top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
-    } else {
-      setMenuStyle(undefined);
-    }
-    setOpen(true);
-  }
 
   return (
     <div
-      ref={rootRef}
       className="pm-row-actions"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
@@ -289,36 +278,33 @@ export function RowActions({ actions, moreLabel, maxInline = 3 }: { actions: Row
         </button>
       ))}
       {overflow.length > 0 && (
-        <div className="pm-row-actions-more">
-          <button
-            ref={triggerRef}
-            type="button"
-            className="pm-row-action-btn pm-row-action-btn--icon"
-            aria-label={moreLabel}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            onClick={toggleMenu}
-          >
-            <MoreHorizontal aria-hidden="true" size={15} />
-          </button>
-          {open && (
-            <div className="pm-row-actions-menu" role="menu" style={menuStyle}>
+        <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
+          <DropdownMenu.Trigger asChild>
+            <button type="button" className="pm-row-action-btn pm-row-action-btn--icon" aria-label={moreLabel}>
+              <MoreHorizontal aria-hidden="true" size={15} />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="pm-row-actions-menu" align="end" sideOffset={4} collisionPadding={8}>
               {overflow.map((action) => (
-                <button
+                <DropdownMenu.Item
                   key={action.key}
-                  type="button"
-                  role="menuitem"
                   disabled={action.disabled}
                   className={`pm-row-actions-item${action.variant === "danger" ? " pm-row-actions-item--danger" : ""}`}
-                  onClick={(event) => { event.stopPropagation(); setOpen(false); action.onClick(); }}
+                  onSelect={() => action.onClick()}
                 >
                   {action.label}
-                </button>
+                </DropdownMenu.Item>
               ))}
-            </div>
-          )}
-        </div>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       )}
     </div>
   );
+}
+
+
+export function Checkbox({ className = "", ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+  return <input {...props} type="checkbox" className={`praxis-check ${className}`.trim()} />;
 }

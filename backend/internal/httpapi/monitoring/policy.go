@@ -30,10 +30,11 @@ type endpointPolicy struct {
 }
 
 var managementPolicies = []endpointPolicy{
+	readPolicy("monitoring.history.read", ManagementBasePath+"/history", CapabilityOverviewRead, "history", []string{"window"}),
 	readPolicy("monitoring.overview.read", ManagementBasePath+"/overview", CapabilityOverviewRead, "overview", nil),
 	readPolicy("monitoring.expert_link.read", ManagementBasePath+"/expert-links", CapabilityExpertLinkRead, "expert_link", []string{"kind", "trace_id", "service", "from_ms", "to_ms"}),
 	readPolicy("monitoring.diagnosis_link.read", ManagementBasePath+"/diagnosis-links", CapabilityExpertLinkRead, "diagnosis_expert_link", []string{"kind", "candidate_id"}),
-	readPolicy("monitoring.diagnosis.ai.read", ManagementBasePath+"/diagnosis/ai", CapabilityOverviewRead, "diagnosis_ai", nil),
+	readPolicy("monitoring.diagnosis.ai.read", ManagementBasePath+"/diagnosis/ai", CapabilityOverviewRead, "diagnosis_ai", []string{"alert_fingerprint", "alert_starts_at"}),
 	readPolicy("monitoring.incident.timeline.read", ManagementBasePath+"/alerts/incident-timeline", CapabilityOverviewRead, "incident_timeline", []string{"alert_fingerprint", "alert_starts_at"}),
 	readPolicy("monitoring.maintenance.list", ManagementBasePath+"/maintenance-windows", CapabilityMaintenanceManage, "maintenance_list", []string{"page", "page_size"}),
 	writePolicy(domain.ManagementPolicyAlertAcknowledge, ManagementBasePath+"/alerts/acknowledgements", CapabilityAlertAcknowledge, "acknowledge", false, fields(

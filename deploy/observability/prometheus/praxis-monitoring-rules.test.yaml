@@ -1261,3 +1261,49 @@ tests:
       - eval_time: 9m
         alertname: PraxisRelaySLOBreaching
         exp_alerts: []
+  - interval: 30s
+    input_series:
+      - series: 'praxis_runtime_expected'
+        values: '0x10'
+      - series: 'prometheus_rule_group_iterations_missed_total{job="prometheus"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PraxisRuntimeObservationMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PraxisMonitoringPrometheusRuleEvaluationFailing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PraxisMonitoringPrometheusRuleIterationsMissed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: monitoring
+              service: prometheus
+              business_impact: monitoring_evidence_unavailable
+            exp_annotations:
+              summary: Prometheus skipped scheduled rule evaluations. Check CPU and disk pressure and rule group duration
+              runbook_url: /runbooks/praxis-monitoring-pipeline
+  - interval: 30s
+    input_series:
+      - series: 'praxis_runtime_expected'
+        values: '2x10'
+      - series: 'domainry_owner_status{owner="runtime",runtime_slot="a"}'
+        values: '0x10'
+      - series: 'praxis_runtime_scrape_success{runtime_slot="a"}'
+        values: '1x10'
+      - series: 'praxis_runtime_scrape_success{runtime_slot="b"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PraxisRuntimeObservationMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: runtime
+              service: praxis-code-runtime
+              business_impact: runtime_evidence_unavailable
+            exp_annotations:
+              summary: Praxis Code Runtime observation is missing
+              runbook_url: /runbooks/praxis-runtime-observation

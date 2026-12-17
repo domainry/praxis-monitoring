@@ -137,3 +137,21 @@ Maintenance creation/cancellation and its desired Silence state commit in the sa
 Startup requires an injected PostgreSQL `DATABASE_DSN`. `DATABASE_SCHEMA` defaults to `public`. No service starts a second port or opens a second database pool.
 
 Build the backend from `backend/` with `go build ./...`. Build the source-owned frontend with `npm run build`; it writes a digest-pinned module and `module.json` into the backend embed directory. Tests are intentionally executed only in the final repository-wide acceptance stage.
+
+## 企业模型辅助诊断
+
+故障诊断页点击「AI 分析首要故障」后，服务重新采集首要故障的首条直接证据。只传递诊断码、服务和信号标识、状态、最多 16 项数值及白名单处置提示。模型不接收原始日志、链路、操作备注或告警正文。返回内容仅作建议，点击证据按钮打开本次采集的原始诊断，快照保留确定性判断。禁用、超时、返回结构不符或引用不存在的证据时仍可从原列表查看和记录。
+
+在 Helm 中设置 `monitoring.aiDiagnosis.enabled=true`、`monitoring.aiDiagnosis.gatewayOrigin` 和 `monitoring.aiDiagnosis.existingSecret`。网关地址应为内网可达且证书受信任的 HTTPS 源，不含路径。Helm 使用 `model.publicURL` 生成网关验签所需的公开地址，请求仍只发送到内网地址。独立部署时将 `PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN` 设为 Gateway 的 HTTPS 调用源，省略时按请求地址签名。确保网络策略允许该连接。Secret 按租户使用 `<tenant_id>.json` 文件，挂载只读。每个 JSON 提供以下字符串字段。
+
+- `tenant_id`、`workspace_id` 指向该租户授权的工作区。
+- `route_key`、`route_revision` 指向已发布且允许专用运行身份调用的 OpenAI Chat 路由。建议输出上限至少 768 Token。
+- `access_token`、`private_key_pem` 为该工作区短期运行凭据和绑定的 Ed25519 PKCS#8 密钥。由部署方定期原子更新，每次请求重新读取。不要提交到代码库。
+
+其他部署方式可给 Monitoring 挂载相同目录，配置环境变量 `PRAXIS_MONITORING_AI_DIAGNOSIS_ENABLED=true`、`PRAXIS_MONITORING_AI_DIAGNOSIS_ENDPOINT`、`PRAXIS_MONITORING_AI_DIAGNOSIS_RUNTIME_DIR`、`PRAXIS_MONITORING_AI_DIAGNOSIS_NETWORK_SCOPE=private_service` 和 `PRAXIS_MONITORING_AI_DIAGNOSIS_TIMEOUT_SECONDS=10`，留空服务身份的 AUDIENCE。未配置时默认禁用。调用经过工作区权限、网关护栏和用量结算。相同租户、工作区、路由版本与证据可复用短期缓存。
+
+## 服务健康历史
+
+`GET /api/monitoring-management/v1/history?window=24h` 需要 `monitoring.overview.read` 权限。支持 24h（5 分钟）和 7d（30 分钟）。每个时段按服务最后一次上报的健康状态统计服务数，无样本的时段留空。统计值不代表告警次数或请求数。
+
+服务端按当前租户选择 Prometheus 配置并生成固定查询。部署时需允许监控服务访问 Prometheus 的 `POST /api/v1/query_range`。追踪与日志查询可按服务和时间范围生成 Grafana 链接，请求编号可选。

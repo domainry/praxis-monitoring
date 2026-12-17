@@ -547,3 +547,8 @@ func AttachAIDiagnosis(deterministic DiagnosisReport, ai AIDiagnosisResult) Diag
 		AI:            clonedAI,
 	}
 }
+
+type AlertAnalysis struct {
+	Metrics []DiagnosisEvidenceValue `json:"metrics"`
+	AI      AIDiagnosisResult        `json:"ai_diagnosis"`
+}

@@ -22,7 +22,9 @@ import (
 )
 
 type Application interface {
+	History(context.Context, string, string) (monitoringdomain.History, error)
 	Overview(context.Context, string) (monitoringdomain.Overview, error)
+	AlertAnalysis(context.Context, string, string, time.Time) (monitoringdomain.AlertAnalysis, error)
 	AIDiagnosis(context.Context, string) (monitoringdomain.DiagnosisWithAI, error)
 	ExpertLink(context.Context, string, monitoringdomain.ExpertLinkRequest) (monitoringdomain.ExpertLink, error)
 	DiagnosisExpertLink(context.Context, string, monitoringdomain.DiagnosisExpertLinkRequest) (monitoringdomain.ExpertLink, error)
@@ -143,6 +145,15 @@ func (handler *Handler) serve(response http.ResponseWriter, request *http.Reques
 		}
 	}
 	switch policy.Operation {
+	case "history":
+		query, err := url.ParseQuery(request.URL.RawQuery)
+		window := query.Get("window")
+		if err != nil || len(query) != 1 || len(query["window"]) != 1 || (window != "24h" && window != "7d") {
+			handler.reject(response, request, policy, principal, http.StatusBadRequest, "invalid_request", "query_invalid")
+			return
+		}
+		value, err := handler.application.History(request.Context(), principal.TenantID, window)
+		handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
 	case "overview":
 		value, err := handler.application.Overview(request.Context(), principal.TenantID)
 		handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
@@ -171,6 +182,16 @@ func (handler *Handler) serve(response http.ResponseWriter, request *http.Reques
 		value, err := handler.application.DiagnosisExpertLink(request.Context(), principal.TenantID, input)
 		handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
 	case "diagnosis_ai":
+		if request.URL.RawQuery != "" {
+			fingerprint, started, err := parseAlertOccurrenceRequest(request)
+			if err != nil {
+				handler.reject(response, request, policy, principal, http.StatusBadRequest, "invalid_request", "alert_occurrence_invalid")
+				return
+			}
+			value, err := handler.application.AlertAnalysis(request.Context(), principal.TenantID, fingerprint, started)
+			handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
+			return
+		}
 		value, err := handler.application.AIDiagnosis(request.Context(), principal.TenantID)
 		handler.writeResult(response, request, policy, principal, http.StatusOK, value, false, err)
 	case "incident_timeline":
@@ -357,10 +378,10 @@ func parseExpertLinkRequest(request *http.Request) (monitoringdomain.ExpertLinkR
 		return monitoringdomain.ExpertLinkRequest{}, monitoringdomain.ErrInvalidExpertLink
 	}
 	values, err := url.ParseQuery(request.URL.RawQuery)
-	if err != nil || len(values) != 5 {
+	if err != nil || len(values) != 4+len(values["trace_id"]) || len(values["trace_id"]) > 1 {
 		return monitoringdomain.ExpertLinkRequest{}, monitoringdomain.ErrInvalidExpertLink
 	}
-	for _, name := range []string{"kind", "trace_id", "service", "from_ms", "to_ms"} {
+	for _, name := range []string{"kind", "service", "from_ms", "to_ms"} {
 		if len(values[name]) != 1 || values[name][0] == "" {
 			return monitoringdomain.ExpertLinkRequest{}, monitoringdomain.ErrInvalidExpertLink
 		}

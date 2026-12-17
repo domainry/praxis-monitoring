@@ -3,7 +3,7 @@ import type { I18n } from "../i18n";
 import type { Capacity } from "../project-client";
 import { MetricName } from "./MetricName";
 import { RowActions } from "./ui";
-import { metricName, formatDuration, formatValue, signalLabel } from "../presenters";
+import { metricName, formatDuration, formatValue, reading, signalLabel } from "../presenters";
 
 const column = createColumnHelper<Capacity>();
 
@@ -13,7 +13,7 @@ export function CapacityTable({ values, i18n, onInspect }: { values: Capacity[];
     columns: [
       column.accessor("owner", { header: i18n.t("owner"), cell: (context) => <strong>{metricName(context.getValue(), i18n)}</strong> }),
       column.accessor("key", { header: i18n.t("signal"), cell: (context) => <MetricName name={context.getValue()} i18n={i18n} /> }),
-      column.accessor("state", { header: i18n.t("state"), cell: (context) => <span className={`pm-status pm-status-${context.getValue()}`}>{signalLabel(context.getValue(), i18n)}</span> }),
+      column.accessor("state", { header: i18n.t("state"), cell: (context) => <span className={`pm-status pm-status-${reading(context.row.original)}`}>{signalLabel(reading(context.row.original), i18n)}</span> }),
       column.accessor("current", { header: i18n.t("current"), cell: (context) => formatValue(context.getValue(), context.row.original.meta.unit, i18n) }),
       column.accessor("effectiveLimit", { header: i18n.t("limit"), cell: (context) => formatValue(context.getValue(), context.row.original.meta.unit, i18n) }),
       column.accessor("headroom", { header: i18n.t("headroom"), cell: (context) => formatValue(context.getValue(), context.row.original.meta.unit, i18n) }),

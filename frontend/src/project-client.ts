@@ -248,12 +248,12 @@ export async function readOverview(host: PraxisMonitoringHost, signal?: AbortSig
 }
 
 export async function readExpertLink(host: PraxisMonitoringHost, input: ExpertLinkInput, signal?: AbortSignal): Promise<ExpertLink> {
-  if ((input.kind !== "trace" && input.kind !== "logs") || !traceIDPattern.test(input.traceID) || !stableKey.test(input.service) ||
+  if ((input.kind !== "trace" && input.kind !== "logs") || (input.traceID !== "" && !traceIDPattern.test(input.traceID)) || !stableKey.test(input.service) ||
       !Number.isFinite(input.startsAt.getTime()) || !Number.isFinite(input.endsAt.getTime()) || input.endsAt <= input.startsAt) {
     throw new ApiFailure(400, "invalid_request");
   }
   const parameters = new URLSearchParams({
-    kind: input.kind, trace_id: input.traceID, service: input.service,
+    kind: input.kind, ...(input.traceID ? {trace_id: input.traceID} : {}), service: input.service,
     from_ms: String(input.startsAt.getTime()), to_ms: String(input.endsAt.getTime()),
   });
   const response = await host.request({
@@ -755,3 +755,68 @@ function exactKeys(value: Record<string, unknown>, expected: readonly string[]):
 function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean { return Object.keys(value).every((key) => allowed.includes(key)); }
 function hasKeys(value: Record<string, unknown>, required: readonly string[]): boolean { return required.every((key) => Object.hasOwn(value, key)); }
 function invalidResponse(): never { throw new ApiFailure(502, "invalid_response"); }
+
+export async function readAdvisory(host: PraxisMonitoringHost, signal:AbortSignal) {
+  const response = await host.request({
+    audience: monitoringAudience, path: basePath+"/diagnosis/ai",
+    init: { method:"GET", headers:{Accept:"application/json"}, signal, cache:"no-store" },
+  });
+  const value=await responseJSON(response);
+  if(!isRecord(value)||!isRecord(value.ai_diagnosis)) invalidResponse();
+  const advice=parseAdvice(value.ai_diagnosis);
+  if (!advice.summary) return {message:advice.message,primary:undefined};
+  const primary=parseDiagnosisReport(value.deterministic).primaryCandidate;
+  if(!primary) invalidResponse();
+  return {primary,...advice};
+}
+
+export async function readAlertAdvice(host:PraxisMonitoringHost,alert:ActiveAlert,signal:AbortSignal){
+  const params=new URLSearchParams({alert_fingerprint:alert.fingerprint,alert_starts_at:alert.startsAt});
+  const response=await host.request({audience:monitoringAudience,path:basePath+"/diagnosis/ai?"+params.toString(),
+    init:{method:"GET",headers:{Accept:"application/json"},signal,cache:"no-store"}});
+  const value=await responseJSON(response);
+  if(!isRecord(value)||!isRecord(value.ai_diagnosis)||!boundedArray(value.metrics,16))invalidResponse();
+  const metrics:Record<string,number>={};
+  for(const m of value.metrics){
+    if(!isRecord(m)||typeof m.key!=="string"||!/^[a-z][a-z0-9_]{0,63}$/.test(m.key)||typeof m.value!=="number"||!Number.isFinite(m.value))invalidResponse();
+    metrics[m.key]=m.value;
+  }
+  return {metrics,advice:parseAdvice(value.ai_diagnosis)};
+}
+
+function parseAdvice(ai:Record<string,unknown>){
+  if(ai.status!=="available") return {message:ai.status==="quarantined"?"模型输出未通过校验，已隔离。":
+    ai.reason==="no_actionable_diagnosis"?"当前证据不足，暂时无法生成模型建议。":ai.status==="disabled"?"尚未启用企业模型诊断。":"企业模型暂不可用。"};
+  const a=ai.advisory;
+  if(!isRecord(a)||a.classification!=="inference"||a.advisory_only!==true||
+    !validDate(a.generated_at)||typeof a.summary!=="string"||!a.summary.trim()||a.summary.length>800||
+    !boundedArray(a.evidence_codes,8)||!a.evidence_codes.length||!a.evidence_codes.every(x=>typeof x==="string"&&stableKey.test(x))||
+    !boundedArray(a.suggested_steps,5)||!a.suggested_steps.every(x=>typeof x==="string"&&x.length<=320))invalidResponse();
+  return {summary:a.summary, cached:a.cached===true, model:typeof a.model==="string"?a.model:"",
+    generatedAt:a.generated_at as string, codes:a.evidence_codes as string[], steps:a.suggested_steps as string[]};
+}
+
+export type HistoryWindow = "24h" | "7d";
+export type HistoryPoint = { time: number; healthy: number; degraded: number; unavailable: number; unknown: number };
+export interface HistorySeries { start: number; end: number; step: number; points: HistoryPoint[] }
+
+export async function readHistory(host: PraxisMonitoringHost, range: HistoryWindow, signal: AbortSignal): Promise<HistorySeries> {
+  if (range !== "24h" && range !== "7d") throw new ApiFailure(400,"invalid_request");
+  const response = await host.request({audience:monitoringAudience,path:basePath+"/history?window="+range,
+    init:{method:"GET",headers:{Accept:"application/json"},signal}});
+  const data=await responseJSON(response);
+  const [step,count]=range==="24h"?[300,288]:[1800,336];
+  if (!isRecord(data) || data.window!==range || data.step!==step ||
+      typeof data.start!=="number" || !Number.isSafeInteger(data.start) || data.start<=0 ||
+      data.end!==data.start+step*(count-1) || !Array.isArray(data.points) || data.points.length>count) invalidResponse();
+  const {start,end}=data;
+  let previous=0;
+  const points:HistoryPoint[]=[];
+  for (const p of data.points) {
+    if(!isRecord(p) || typeof p.time!=="number" || p.time<=previous || p.time<start || p.time>end ||
+      (p.time-start)%step!==0 || ![p.healthy,p.degraded,p.unavailable,p.unknown].every(v=>typeof v==="number" && Number.isSafeInteger(v) && v>=0)) invalidResponse();
+    previous=p.time;
+    points.push(p as HistoryPoint);
+  }
+  return {start,end,step,points};
+}

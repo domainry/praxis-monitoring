@@ -65,6 +65,8 @@ func classifyRouteLabel(path string) string {
 		return "internal_snapshot"
 	case serviceidentity.PermissionUsagePath:
 		return "permission_usages"
+	case httpmonitoring.ManagementBasePath + "/history":
+		return "history"
 	case httpmonitoring.ManagementBasePath + "/overview":
 		return "overview"
 	case httpmonitoring.ManagementBasePath + "/expert-links":

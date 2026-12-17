@@ -63,3 +63,11 @@ export function sloMetrics(value: SLOInput) {
   const burn = value.objective < 1 && value.bad !== undefined ? (value.bad / value.total) / (1 - value.objective) : undefined;
   return { state: success < value.objective ? "below_objective" : "within_objective", success, burn } as const;
 }
+
+// Keep filter categories, chart counts and detail labels on the same snapshot semantics.
+export function reading(item: {meta: import("./project-client").SignalMeta; state: string}) {
+  if (item.meta.stale || item.meta.availability === "stale") return "stale";
+  if (item.meta.availability === "not_configured") return "not_configured";
+  if (["unavailable","degraded"].includes(item.state)) return item.state;
+  return item.meta.known && item.meta.availability === "available" ? item.state : "unknown";
+}

@@ -1,4 +1,10 @@
-import { Bell, ChartNoAxesCombined, Route, Activity, AlertTriangle, ArrowRight, CheckCircle2, CircleHelp, Database, ExternalLink, Gauge, MessageSquareText, RefreshCw, Server, ShieldCheck, Wrench } from "lucide-react";
+import { Checkbox } from "./components/ui";
+import { AlertAdvice, alertTitle, planImpact } from "./AlertAdvice";
+import { reading } from "./presenters";
+import { Distribution, Matrix, ObjectiveChart, DependencyChart, QueueChart, EventChart, Split, WindowChart, wording } from "./components/MonitoringCharts";
+import { TrendPanel, record, type Sample } from "./components/LiveTrend";
+import { DiagnosisAdvisory } from "./DiagnosisAdvisory";
+import { Bell, Route, Activity, AlertTriangle, ArrowRight, CheckCircle2, CircleHelp, Database, ExternalLink, Gauge, MessageSquareText, RefreshCw, Server, ShieldCheck, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { MonitoringView, PraxisMonitoringHost } from "./contracts";
 import { monitoringCapabilities } from "./contracts";
@@ -12,27 +18,43 @@ import type { MessageKey } from "./locales/types";
 import { traceIDPattern, acknowledgeAlert, appendOperatorNote, cancelMaintenance, createMaintenance, readDiagnosisLink, readExpertLink, readIncidentTimeline, readMaintenance, readOverview, type ActiveAlert, type DiagnosisCandidate, type DiagnosisReport, type ExpertLink, type ExpertLinkKind, type IncidentTimeline, type MaintenanceWindow, type Overview, type PipelineComponent, type SLOInput } from "./project-client";
 import { MetricName } from "./components/MetricName";
 import { evidenceName, metricName, formatDuration, formatValue, signalLabel, sloMetrics } from "./presenters";
-import { OperationsWorkbench } from "./OperationsWorkbench";
+import { useId } from "react";
 
 export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; view: MonitoringView }) {
   const i18n = useMemo(() => createI18n(host.locale), [host.locale]);
   const [state, setState] = useState<{ status: "loading" | "ready" | "error"; value?: Overview; error?: unknown }>({ status: "loading" });
   const [selected, setSelected] = useState<DiagnosisCandidate>();
+  const [snapshots, setSnapshots] = useState<{time:string; item:DiagnosisCandidate}[]>([]);
   const [selectedAlert, setSelectedAlert] = useState<ActiveAlert>();
   const [inspectedSignal, setInspectedSignal] = useState<{ title: string; subtitle: string; facts: Array<[string, ReactNode]> }>();
-  const [ackOpen, setAckOpen] = useState(false);
-  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState<boolean | ActiveAlert>(false);
   const [maintenanceRevision, setMaintenanceRevision] = useState(0);
+  const [live,setLive]=useState(true);
+  const [samples,setSamples]=useState<Sample[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback((signal?: AbortSignal) => {
     setRefreshing(true);
     setState((current) => ({ status: current.value ? "ready" : "loading", value: current.value }));
-    return readOverview(host, signal).then((value) => setState({ status: "ready", value })).catch((error: unknown) => {
+    return readOverview(host, signal).then((value) => {
+      if (signal?.aborted) return;
+      setState({ status: "ready", value });
+      if (view==="overview") setSamples(previous=>record(previous,value));
+    }).catch((error: unknown) => {
       if (signal?.aborted) return;
       setState({ status: "error", error });
     }).finally(() => { if (!signal?.aborted) setRefreshing(false); });
-  }, [host]);
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
+  }, [host,view]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setSamples([]);
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+  useEffect(()=>{
+    if(view!=="overview" || !live || refreshing || state.status!=="ready" || selected || maintenanceOpen) return;
+    const timer=window.setInterval(()=>{if(!document.hidden) void load();},30000);
+    return ()=>window.clearInterval(timer);
+  },[view,live,refreshing,state.status,selected,maintenanceOpen,load]);
 
   if (state.status === "loading") return <ModuleState icon={<Activity />} text={i18n.t("loading")} />;
   if (state.status === "error" || !state.value) return <ModuleState error icon={<AlertTriangle />} text={failureMessage(state.error, i18n)} action={<Button variant="outline" onClick={() => void load()}>{i18n.t("retry")}</Button>} />;
@@ -49,24 +71,26 @@ export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; vie
       </div>
       <div className="pm-header-actions">
         <span>{i18n.t("observed")} <time dateTime={overview.generatedAt}>{i18n.date(overview.generatedAt)}</time></span>
+        {view==="overview" && <label className="pm-live-switch"><Checkbox checked={live} onChange={e=>setLive(e.target.checked)}/>
+          {wording(i18n,"每 30 秒刷新","Refresh every 30s","30秒ごとに更新")}</label>}
         <Button variant="outline" disabled={refreshing} onClick={() => { void load(); if (view === "controls") setMaintenanceRevision(value => value + 1); }}>
           <RefreshCw />{refreshing ? i18n.t("loading") : i18n.t("refresh")}
         </Button>
         {(view === "controls" || view === "alerts" || view === "overview") && host.hasCapability(monitoringCapabilities.maintenance) && <Button onClick={() => setMaintenanceOpen(true)}><Wrench />{i18n.t("createMaintenance")}</Button>}
       </div>
     </header>
-    {view === "overview" && <OverviewSurface overview={overview} conclusion={conclusion} i18n={i18n} onSelect={setSelected} />}
+    {view === "overview" && <OverviewSurface host={host} samples={samples} overview={overview} conclusion={conclusion} i18n={i18n} onSelect={setSelected} />}
     {view === "capacity" && <section className="pm-evidence-section">
-      <SectionHeader icon={<Gauge />} title={i18n.t("usageRanking")} />
-      <CapacityChart values={overview.capacities} i18n={i18n} />
-      {overview.capacities.length > 0 && <SignalList values={overview.capacities} i18n={i18n} search={signalKey} status={item => item.state}>
+
+      {!overview.capacities.length && <Empty text={i18n.t("noRatio")}/>}
+      {overview.capacities.length > 0 && <SignalList values={overview.capacities} chart={items=><Split><Distribution states={items.map(reading)} i={i18n}/><section className="pm-viz"><h3>{i18n.t("usageRanking")}</h3><CapacityChart values={items} i18n={i18n}/></section></Split>} i18n={i18n} search={signalKey} status={reading}>
         {items => <CapacityTable values={items} i18n={i18n} onInspect={(value) => setInspectedSignal({
           title: metricName(value.key, i18n),
           subtitle: metricName(value.owner, i18n),
           facts: [
             [i18n.t("owner"), metricName(value.owner, i18n)],
             [i18n.t("signal"), <code>{value.key}</code>],
-            [i18n.t("state"), signalLabel(value.state, i18n)],
+            [i18n.t("state"), signalLabel(reading(value), i18n)],
             [i18n.t("current"), formatValue(value.current, value.meta.unit, i18n)],
             [i18n.t("limit"), formatValue(value.effectiveLimit, value.meta.unit, i18n)],
             [i18n.t("headroom"), formatValue(value.headroom, value.meta.unit, i18n)],
@@ -79,24 +103,23 @@ export function MonitoringPage({ host, view }: { host: PraxisMonitoringHost; vie
     {view === "dependencies" && <DependencySurface overview={overview} i18n={i18n} onInspect={setInspectedSignal} />}
     {view === "slo" && <SLOSurface values={overview.sloInputs} i18n={i18n} onInspect={setInspectedSignal} />}
     {view === "alerts" && <AlertSurface overview={overview} i18n={i18n} onSelect={setSelectedAlert} />}
-    {view === "diagnosis" && <><DiagnosisSurface report={overview.diagnosis} i18n={i18n} onSelect={setSelected} /><OperationsWorkbench host={host} /></>}
+    {view === "diagnosis" && <DiagnosisSurface host={host} generatedAt={overview.generatedAt} snapshots={snapshots} report={overview.diagnosis} i18n={i18n} onSelect={setSelected} />}
     {view === "services" && <ServiceSurface overview={overview} i18n={i18n} onSelect={setSelected} />}
     {view === "traces" && (overview.expertLinksConfigured
       ? <TraceEntrySurface host={host} overview={overview} />
       : <section className="pm-evidence-section"><ModuleState icon={<Route aria-hidden="true" />} title={i18n.t("traceMissing")} text={i18n.t("grafanaNotConfigured")} /></section>)}
     {view === "controls" && <ControlsSurface host={host} revision={maintenanceRevision} />}
     {view === "pipeline" && <PipelineSurface overview={overview} i18n={i18n} />}
-    <Drawer open={selected !== undefined && !ackOpen} onOpenChange={(open) => { if (!open) setSelected(undefined); }} title={i18n.t("details")} collapseLabel={i18n.t("collapse")}>
-      {selected && <DiagnosisDrawer host={host} expertLinksConfigured={overview.expertLinksConfigured} diagnosis={selected} i18n={i18n} />}
+    <Drawer open={selected !== undefined && !selectedAlert} onOpenChange={(open) => { if (!open) setSelected(undefined); }} title={i18n.t("details")} collapseLabel={i18n.t("collapse")}>
+      {selected && <DiagnosisDrawer key={selected.candidateId} alerts={overview.alerts.items} onAlert={setSelectedAlert} onSave={view==="diagnosis" ? item => setSnapshots(prev=>[{time:new Date().toISOString(),item},...prev].slice(0,20)) : undefined} host={host} expertLinksConfigured={overview.expertLinksConfigured} diagnosis={selected} i18n={i18n} />}
     </Drawer>
-    <Drawer open={selectedAlert !== undefined && !ackOpen} onOpenChange={(open) => { if (!open) setSelectedAlert(undefined); }} title={i18n.t("alertDetails")} collapseLabel={i18n.t("collapse")}>
-      {selectedAlert && <AlertDrawer host={host} alert={selectedAlert} i18n={i18n} onAcknowledge={() => setAckOpen(true)} />}
+    <Drawer open={selectedAlert !== undefined} onOpenChange={(open) => { if (!open) setSelectedAlert(undefined); }} title={i18n.t("alertDetails")} collapseLabel={i18n.t("collapse")}>
+      {selectedAlert && <AlertDrawer key={selectedAlert.fingerprint + selectedAlert.startsAt} host={host} alert={selectedAlert} i18n={i18n} onMaintenance={() => setMaintenanceOpen(selectedAlert)} />}
     </Drawer>
     <Drawer open={inspectedSignal !== undefined} onOpenChange={(open) => { if (!open) setInspectedSignal(undefined); }} title={inspectedSignal?.title ?? i18n.t("viewDetails")} collapseLabel={i18n.t("collapse")}>
       {inspectedSignal && <div className="pm-drawer-body"><p>{inspectedSignal.subtitle}</p><dl>{inspectedSignal.facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>}
     </Drawer>
-    <AcknowledgeDialog key={selectedAlert?.fingerprint} host={host} alert={selectedAlert} open={ackOpen} onOpenChange={setAckOpen} onComplete={() => { setAckOpen(false); setSelectedAlert(undefined); void load(); }} />
-    {maintenanceOpen && <MaintenanceDialog host={host} overview={overview} open onOpenChange={setMaintenanceOpen} onComplete={() => { setMaintenanceOpen(false); setMaintenanceRevision((value) => value + 1); void load(); }} />}
+    {maintenanceOpen && <MaintenanceDialog source={typeof maintenanceOpen === "object" ? maintenanceOpen : undefined} host={host} overview={overview} open onOpenChange={setMaintenanceOpen} onComplete={() => { setMaintenanceOpen(false); setMaintenanceRevision((value) => value + 1); void load(); }} />}
   </section>;
 }
 
@@ -113,17 +136,20 @@ function serviceOwners(overview: Overview) {
     ...overview.sloInputs, ...overview.diagnosis.candidates, ...overview.alerts.items].map(item => item.owner))].sort();
 }
 
-function OverviewSurface({ overview, conclusion, i18n, onSelect }: { overview: Overview; conclusion: string; i18n: ReturnType<typeof createI18n>; onSelect(value: DiagnosisCandidate): void }) {
+function OverviewSurface({ host, samples, overview, conclusion, i18n, onSelect }: { host:PraxisMonitoringHost; samples:Sample[]; overview: Overview; conclusion: string; i18n: ReturnType<typeof createI18n>; onSelect(value: DiagnosisCandidate): void }) {
   const activeCauses = overview.diagnosis.candidates.filter(candidate => candidate.exclusions.length === 0);
   const primaryImpact = overview.diagnosis.primaryCandidate ? diagnosisCopy(overview.diagnosis.primaryCandidate, i18n).impact : i18n.t("incidentEmpty");
   return <div className="pm-overview-grid">
     <section className={`pm-conclusion pm-conclusion-${overview.status}`}><div className="pm-conclusion-copy"><span className="pm-conclusion-icon">{overview.status === "healthy" ? <CheckCircle2 /> : <AlertTriangle />}</span><div><p>{signalLabel(overview.status, i18n)}</p><h2>{conclusion}</h2><span>{primaryImpact}</span></div></div><div className="pm-facts"><Fact label={i18n.t("activeFindings")} value={activeCauses.length + overview.alerts.items.length} /><Fact label={i18n.t("healthyOwners")} value={overview.healthyOwnerCount} /><Fact label={i18n.t("unknownSignals")} value={overview.unknownOwnerCount} /><Fact label={i18n.t("targets")} value={overview.targetCount} /></div></section>
-    <section className="pm-incident-rail"><SectionHeader icon={<AlertTriangle />} title={i18n.t("incidentRail")} />{activeCauses.length === 0 ? <Empty text={i18n.t("noActiveCauses")} /> : activeCauses.slice(0, 4).map((value) => { const cause = diagnosisCopy(value, i18n).cause; return <Button unstyled className="pm-finding" key={value.candidateId} title={`${cause} (${value.component})`} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><strong>{cause}</strong><small>{metricName(value.owner, i18n)} · {metricName(value.component, i18n)} · {i18n.t("confidence")} {confidenceLabel(value.confidence, i18n)}</small><ArrowRight /></Button>; })}</section>
+    <TrendPanel host={host} samples={samples} i={i18n}/>
+    <Matrix overview={overview} owners={serviceOwners(overview)} i={i18n}/>
+    <Distribution i={i18n} title={i18n.t("dependencies")} states={overview.dependencies.map(reading)}/>
+    <section className="pm-incident-rail"><SectionHeader icon={<AlertTriangle />} title={i18n.t("incidentRail")} />{activeCauses.length === 0 ? <Empty text={i18n.t("noActiveCauses")} /> : activeCauses.slice(0, 4).map((value) => { const cause = diagnosisCopy(value, i18n).cause; return <Button unstyled className="pm-finding" key={value.candidateId} title={cause} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><strong>{cause}</strong><small>{metricName(value.owner, i18n)} · {metricName(value.component, i18n)} · {i18n.t("confidence")} {confidenceLabel(value.confidence, i18n)}</small><ArrowRight /></Button>; })}</section>
     <section className="pm-capacity-region">
       <SectionHeader icon={<Gauge />} title={i18n.t("usageRanking")} />
       <CapacityChart values={overview.capacities} i18n={i18n} />
     </section>
-    <section className="pm-dependency-region"><SectionHeader icon={<Server />} title={i18n.t("dependencies")} />{overview.dependencies.length === 0 ? <Empty text={i18n.t("dependenciesEmpty")} /> : <ul className="pm-signal-list">{overview.dependencies.slice().sort((a, b) => dependencyRank(a.state) - dependencyRank(b.state)).slice(0, 4).map((value) => <li key={`${value.owner}:${value.key}`}><span><strong>{metricName(value.owner, i18n)} → {metricName(value.key, i18n)}</strong><small>{value.key} · {i18n.t(value.required ? "required" : "optional")}</small></span><Status i18n={i18n} severity={dependencySeverity(value.state)} value={value.state} /></li>)}</ul>}</section>
+
   </div>;
 }
 
@@ -136,7 +162,7 @@ type SignalInspectorDetail = { title: string; subtitle: string; facts: Array<[st
 function QueueSurface({ overview, i18n, onInspect }: { overview: Overview; i18n: ReturnType<typeof createI18n>; onInspect(detail: SignalInspectorDetail): void }) {
   return <section className="pm-evidence-section">
     {overview.queues.length === 0 ? <Empty text={i18n.t("queuesEmpty")} /> :
-      <SignalList values={overview.queues} i18n={i18n} search={signalKey} status={item => item.state}>
+      <SignalList values={overview.queues} chart={items=><QueueChart items={items} i={i18n}/>} i18n={i18n} search={signalKey} status={reading}>
         {items => <SignalTable i18n={i18n} columns={["owner", "signal", "state", "depth", "oldest", "drain"]} values={items}
           onInspect={(value) => onInspect({
             title: metricName(value.key, i18n),
@@ -144,7 +170,7 @@ function QueueSurface({ overview, i18n, onInspect }: { overview: Overview; i18n:
             facts: [
               [i18n.t("owner"), metricName(value.owner, i18n)],
               [i18n.t("signal"), <code>{value.key}</code>],
-              [i18n.t("state"), signalLabel(value.state, i18n)],
+              [i18n.t("state"), signalLabel(reading(value), i18n)],
               [i18n.t("depth"), formatValue(value.depth, value.meta.unit, i18n)],
               [i18n.t("oldest"), formatDuration(value.oldestAgeSeconds, i18n)],
               [i18n.t("drain"), formatDuration(value.drainETASeconds, i18n)],
@@ -152,7 +178,7 @@ function QueueSurface({ overview, i18n, onInspect }: { overview: Overview; i18n:
           })}
           cells={value => [
             <strong>{metricName(value.owner, i18n)}</strong>, <MetricName name={value.key} i18n={i18n} />,
-            <Status i18n={i18n} severity={queueSeverity(value.state)} value={value.state} />,
+            <Status i18n={i18n} severity={queueSeverity(reading(value))} value={reading(value)} />,
             formatValue(value.depth, value.meta.unit, i18n), formatDuration(value.oldestAgeSeconds, i18n), formatDuration(value.drainETASeconds, i18n)
           ]} />}
       </SignalList>}
@@ -177,7 +203,7 @@ function DependencySurface({ overview, i18n, onInspect }: { overview: Overview; 
   const dependencies = overview.dependencies.slice().sort((a, b) => dependencyRank(a.state) - dependencyRank(b.state) || Number(b.required) - Number(a.required));
   return <section className="pm-evidence-section">
     {dependencies.length === 0 ? <Empty text={i18n.t("dependenciesEmpty")} /> :
-      <SignalList values={dependencies} i18n={i18n} search={item => signalKey(item) + " " + item.kind} status={item => item.state}>
+      <SignalList values={dependencies} chart={items=><DependencyChart items={items} i={i18n}/>} i18n={i18n} search={item => signalKey(item) + " " + item.kind} status={reading}>
         {items => <SignalTable i18n={i18n} columns={["owner", "dependency", "state", "latency", "errorRate"]} values={items}
           onInspect={(value) => onInspect({
             title: metricName(value.key, i18n),
@@ -185,7 +211,7 @@ function DependencySurface({ overview, i18n, onInspect }: { overview: Overview; 
             facts: [
               [i18n.t("owner"), metricName(value.owner, i18n)],
               [i18n.t("dependency"), <code>{value.key}</code>],
-              [i18n.t("state"), signalLabel(value.state, i18n)],
+              [i18n.t("state"), signalLabel(reading(value), i18n)],
               [i18n.t("latency"), value.latencySeconds === undefined ? "—" : i18n.number(value.latencySeconds * 1000, 2) + " ms"],
               [i18n.t("errorRate"), formatRatio(value.errorRatio, i18n)],
             ],
@@ -193,7 +219,7 @@ function DependencySurface({ overview, i18n, onInspect }: { overview: Overview; 
           cells={value => [
             <strong>{metricName(value.owner, i18n)}</strong>,
             <div><MetricName name={value.key} i18n={i18n} /><small title={value.kind}>{i18n.t(value.required ? "required" : "optional")}</small></div>,
-            <Status i18n={i18n} severity={dependencySeverity(value.state)} value={value.state} />,
+            <Status i18n={i18n} severity={dependencySeverity(reading(value))} value={reading(value)} />,
             value.latencySeconds === undefined ? "—" : i18n.number(value.latencySeconds * 1000, 2) + " ms",
             formatRatio(value.errorRatio, i18n)
           ]} />}
@@ -206,7 +232,7 @@ function SLOSurface({ values, i18n, onInspect }: { values: SLOInput[]; i18n: Ret
     .sort((a, b) => Number(b.state === "below_objective") - Number(a.state === "below_objective"));
   return <section className="pm-evidence-section">
     {data.length === 0 ? <Empty text={i18n.t("sloEmpty")} /> :
-      <SignalList values={data} i18n={i18n} search={signalKey} status={item => item.state}>
+      <SignalList values={data} chart={items=><ObjectiveChart items={items} i={i18n}/>} i18n={i18n} search={signalKey} status={item => item.state}>
         {items => <SignalTable i18n={i18n} columns={["owner", "signal", "state", "objective", "successRatio", "badEvents", "budgetBurn"]} values={items}
           onInspect={(value) => onInspect({
             title: metricName(value.key, i18n),
@@ -233,50 +259,66 @@ function SLOSurface({ values, i18n, onInspect }: { values: SLOInput[]; i18n: Ret
 
 function formatRatio(value: number | undefined, i18n: ReturnType<typeof createI18n>): string { return value === undefined ? "—" : `${i18n.number(value * 100, 3)}%`; }
 
-function DiagnosisSurface({ report, i18n, onSelect }: { report: DiagnosisReport; i18n: ReturnType<typeof createI18n>; onSelect(value: DiagnosisCandidate): void }) {
-  return <section className="pm-evidence-section"><div className="pm-diagnosis-summary"><span>{i18n.t("diagnosisStatus")}</span><Status i18n={i18n} severity={report.status === "critical" ? "critical" : report.status === "degraded" ? "warning" : report.status === "incomplete" ? "unknown" : "info"} value={report.status} />{report.primaryCandidate && <Button unstyled onClick={() => onSelect(report.primaryCandidate!)}><strong>{i18n.t("primaryCandidate")}</strong><span>{diagnosisCopy(report.primaryCandidate, i18n).cause}</span><span className="pm-owner-name" title={report.primaryCandidate.component}>{metricName(report.primaryCandidate.component, i18n)}</span></Button>}</div><SignalList values={report.candidates} i18n={i18n} status={item => item.severity} search={item => [item.owner, item.component, item.code, item.candidateId, metricName(item.owner, i18n), metricName(item.component, i18n), diagnosisCopy(item, i18n).cause].join(" ")}>
-    {items => <div className="pm-diagnosis-list">{items.map((value) => { const copy = diagnosisCopy(value, i18n); return <Button unstyled key={value.candidateId} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><span><strong>{metricName(value.component, i18n)} · {copy.cause}</strong><small>{value.code}</small><small>{copy.impact} · {i18n.t("confidence")}: {confidenceLabel(value.confidence, i18n)}{value.exclusions.length > 0 ? ` · ${i18n.t("excluded")}` : ""}</small></span><span className="pm-owner-name" title={value.owner}>{metricName(value.owner, i18n)}</span><ArrowRight /></Button>; })}</div>}</SignalList>{report.candidates.length === 0 && <Empty text={i18n.t("incidentEmpty")} />}</section>;
+function DiagnosisSurface({ host, generatedAt, snapshots, report, i18n, onSelect }: {
+  host: PraxisMonitoringHost;
+  generatedAt: string;
+  snapshots: {time:string; item:DiagnosisCandidate}[];
+  report: DiagnosisReport; i18n: ReturnType<typeof createI18n>; onSelect(value: DiagnosisCandidate): void }) {
+  const [tab, setTab] = useState(0);
+  const id = useId();
+  const labels = [
+    wording(i18n,"诊断概览","Overview","概要"),
+    wording(i18n,"故障明细","Findings","診断項目"),
+    wording(i18n,"诊断快照","Snapshots","スナップショット"),
+  ];
+  const panel = (index:number) => ({
+    role:"tabpanel", id:id+"-panel-"+index, "aria-labelledby":id+"-tab-"+index, hidden:tab!==index,
+  });
+  return <>
+    <div className="pm-diag-tabs" role="tablist" aria-label={i18n.t("diagnosis")}>
+      {labels.map((label,index)=><Button unstyled type="button" role="tab" key={index}
+        id={id+"-tab-"+index} aria-controls={id+"-panel-"+index}
+        aria-selected={tab===index} tabIndex={tab===index?0:-1}
+        onClick={()=>setTab(index)} onKeyDown={event=>{
+          const next = ({Home:0,End:2,ArrowLeft:(index+2)%3,ArrowRight:(index+1)%3} as Record<string,number>)[event.key];
+          if(typeof next!=="number") return;
+          event.preventDefault();
+          setTab(next);
+          event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+        }}>{label}{index>0 && <span>{index===1?report.candidates.length:snapshots.length}</span>}</Button>)}
+    </div>
+    <div {...panel(0)}>
+      <DiagnosisAdvisory key={generatedAt} host={host} onSelect={onSelect} />
+      <section className="pm-evidence-section"><div className="pm-diagnosis-summary"><span>{i18n.t("diagnosisStatus")}</span><Status i18n={i18n} severity={report.status === "critical" ? "critical" : report.status === "degraded" ? "warning" : report.status === "incomplete" ? "unknown" : "info"} value={report.status} />{report.primaryCandidate && <Button unstyled onClick={() => onSelect(report.primaryCandidate!)}><strong>{i18n.t("primaryCandidate")}</strong><span>{diagnosisCopy(report.primaryCandidate, i18n).cause}</span><span className="pm-owner-name" title={report.primaryCandidate.component}>{metricName(report.primaryCandidate.component, i18n)}</span></Button>}</div>
+        {report.candidates.length>0 && tab===0 && <EventChart items={report.candidates} i={i18n}/>}
+        <Button variant="outline" onClick={()=>setTab(1)}>{labels[1]} <ArrowRight size={16}/></Button>
+      </section>
+    </div>
+    <div {...panel(1)} className="pm-evidence-section">
+      <SignalList values={report.candidates} i18n={i18n} status={item => item.severity} search={item => [item.owner, item.component, item.code, item.candidateId, metricName(item.owner, i18n), metricName(item.component, i18n), diagnosisCopy(item, i18n).cause].join(" ")}>
+    {items => <div className="pm-diagnosis-list">{items.map((value) => { const copy = diagnosisCopy(value, i18n); return <Button unstyled key={value.candidateId} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><span><strong>{metricName(value.component, i18n)} · {copy.cause}</strong><small>{copy.impact} · {i18n.t("confidence")}: {confidenceLabel(value.confidence, i18n)}{value.exclusions.length > 0 ? ` · ${i18n.t("excluded")}` : ""}</small></span><span className="pm-owner-name" title={value.owner}>{metricName(value.owner, i18n)}</span><ArrowRight /></Button>; })}</div>}</SignalList>{report.candidates.length === 0 && <Empty text={i18n.t("incidentEmpty")} />}
+    </div>
+    <div {...panel(2)} className="pm-evidence-section">
+      <p className="pm-snapshot-note">{wording(i18n,"在故障详情中保存快照。仅保留最近 20 条，刷新浏览器或离开页面后清空。","Save snapshots from finding details. The latest 20 are kept until you reload or leave this page.","詳細から保存できます。最新20件を保持し、再読み込みやページ移動で消去します。")}</p>
+      <div className="pm-diagnosis-list">{snapshots.map(({time,item},index)=>
+        <Button unstyled key={time+index} onClick={()=>onSelect(item)}>
+          <Status i18n={i18n} severity={item.severity} value={item.severity}/>
+          <strong>{diagnosisCopy(item,i18n).cause}</strong><time>{i18n.date(time)}</time><ArrowRight/>
+        </Button>)}</div>
+    </div>
+  </>;
 }
 
-function DiagnosisDrawer({ host, diagnosis, i18n, expertLinksConfigured }: { host: PraxisMonitoringHost; expertLinksConfigured: boolean; diagnosis: DiagnosisCandidate; i18n: ReturnType<typeof createI18n> }) {
+function DiagnosisDrawer({ alerts, onAlert, onSave, host, diagnosis, i18n, expertLinksConfigured }: { alerts: ActiveAlert[]; onAlert(alert: ActiveAlert): void; onSave?:(item:DiagnosisCandidate)=>void; host: PraxisMonitoringHost; expertLinksConfigured: boolean; diagnosis: DiagnosisCandidate; i18n: ReturnType<typeof createI18n> }) {
   const copy = diagnosisCopy(diagnosis, i18n);
-  const [snapBusy, setSnapBusy] = useState(false);
-  const [snapMsg, setSnapMsg] = useState<string>();
-  async function recordSnapshot() {
-    setSnapBusy(true);
-    setSnapMsg(undefined);
-    try {
-      const res = await host.request({
-        audience: "praxis-monitoring",
-        path: "/api/monitoring-operations/v1/diagnostics",
-        init: {
-          method: "POST",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify({
-            target_service: diagnosis.owner || "praxis-monitoring",
-            category: diagnosis.code || "diagnosis_candidate",
-            severity: diagnosis.severity || "warning",
-            summary: `${metricName(diagnosis.component, i18n)} · ${copy.cause}`,
-            root_cause_hint: `${copy.check} | ${copy.resolve}`,
-          }),
-        },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSnapMsg("已记录到运维诊断快照");
-    } catch (err) {
-      setSnapMsg(`记录失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSnapBusy(false);
-    }
-  }
+  const [saved,setSaved] = useState(false);
   return <div className="pm-drawer-body">
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
       <Status i18n={i18n} severity={diagnosis.severity} value={diagnosis.severity} />
-      <Button variant="outline" disabled={snapBusy} onClick={() => void recordSnapshot()}>
-        {snapBusy ? "记录中..." : "生成诊断快照"}
-      </Button>
+      {onSave && <Button variant="outline" disabled={saved} onClick={()=>{onSave(diagnosis); setSaved(true)}}>
+        {saved ? wording(i18n,"已暂存","Saved","保存済み") : wording(i18n,"暂存诊断快照","Save temporary snapshot","一時保存")}
+      </Button>}
     </div>
-    {snapMsg ? <p role="status" style={{ margin: "4px 0", fontSize: "12.5px", color: "#2563eb" }}>{snapMsg}</p> : null}
     <h2>{metricName(diagnosis.component, i18n)} · {copy.cause}</h2>
     <p>{copy.impact}</p>
     <div className="pm-failure-source">
@@ -294,39 +336,72 @@ function DiagnosisDrawer({ host, diagnosis, i18n, expertLinksConfigured }: { hos
     <dl>
       <div><dt>{i18n.t("findingId")}</dt><dd><code>{diagnosis.candidateId}</code></dd></div>
       <div><dt>{i18n.t("signal")}</dt><dd><MetricName name={diagnosis.component} i18n={i18n} /></dd></div>
-      <div><dt>{i18n.t("confidence")}</dt><dd>{confidenceLabel(diagnosis.confidence, i18n)}</dd></div><div><dt>{i18n.t("directEvidence")}</dt><dd>{diagnosis.directEvidence.map(value => <div key={value.kind + ":" + value.key}><span>{metricName(value.key, i18n)} · {signalLabel(value.state, i18n)}</span><code>{value.kind}:{value.key} · {value.state}</code></div>)}</dd></div><div><dt>{i18n.t("correlativeEvidence")}</dt><dd>{diagnosis.correlativeEvidence.length > 0 ? diagnosis.correlativeEvidence.map((value) => `${value.alertName} · ${value.alertFingerprint}`).join("; ") : i18n.t("none")}</dd></div></dl>{diagnosis.exclusions.length > 0 && <section className="pm-exclusions"><h3>{i18n.t("exclusions")}</h3><ul>{diagnosis.exclusions.map((value) => <li key={`${value.code}:${value.relatedCandidateId ?? "none"}`}>{exclusionLabel(value.code, i18n)}{value.relatedCandidateId ? ` · ${value.relatedCandidateId}` : ""}</li>)}</ul></section>}{diagnosis.directEvidence.some((item) => item.values.length > 0) && <ul className="pm-evidence-values">{diagnosis.directEvidence.flatMap((item) => item.values.map((value) => <li key={`${item.kind}:${item.key}:${value.key}`}><span title={value.key}>{evidenceName(value.key, i18n)}</span><strong title={String(value.value) + " " + value.unit}>{value.unit === "seconds" ? formatDuration(value.value, i18n) : value.unit === "ratio" ? formatRatio(value.value, i18n) : formatValue(value.value, value.unit, i18n)}</strong></li>))}</ul>}
+      <div><dt>{i18n.t("confidence")}</dt><dd>{confidenceLabel(diagnosis.confidence, i18n)}</dd></div><div><dt>{i18n.t("directEvidence")}</dt><dd>{diagnosis.directEvidence.map(value => <div key={value.kind + ":" + value.key}><span>{metricName(value.key, i18n)} · {signalLabel(value.state, i18n)}</span><code>{value.kind}:{value.key} · {value.state}</code></div>)}</dd></div><div><dt>{i18n.t("correlativeEvidence")}</dt><dd>{diagnosis.correlativeEvidence.length > 0 ? diagnosis.correlativeEvidence.map(value => {
+      const current = alerts.find(item => item.fingerprint === value.alertFingerprint && item.owner === value.owner &&
+        item.alertName === value.alertName && Date.parse(item.startsAt) <= Date.parse(value.observedAt));
+      return <div key={value.alertFingerprint}>
+        {current ? <Button unstyled className="pm-related-alert" onClick={() => onAlert(current)}>{alertTitle(current, i18n)} <ArrowRight size={15}/></Button> : value.alertName}
+        <div><code>{value.alertFingerprint}</code></div>
+      </div>;
+    }) : i18n.t("none")}</dd></div></dl>{diagnosis.exclusions.length > 0 && <section className="pm-exclusions"><h3>{i18n.t("exclusions")}</h3><ul>{diagnosis.exclusions.map((value) => <li key={`${value.code}:${value.relatedCandidateId ?? "none"}`}>{exclusionLabel(value.code, i18n)}{value.relatedCandidateId ? ` · ${value.relatedCandidateId}` : ""}</li>)}</ul></section>}{diagnosis.directEvidence.some((item) => item.values.length > 0) && <ul className="pm-evidence-values">{diagnosis.directEvidence.flatMap((item) => item.values.map((value) => <li key={`${item.kind}:${item.key}:${value.key}`}><span title={value.key}>{evidenceName(value.key, i18n)}</span><strong title={String(value.value) + " " + value.unit}>{value.unit === "seconds" ? formatDuration(value.value, i18n) : value.unit === "ratio" ? formatRatio(value.value, i18n) : formatValue(value.value, value.unit, i18n)}</strong></li>))}</ul>}
     {expertLinksConfigured && host.hasCapability(monitoringCapabilities.expertLink) && <DiagnosisEvidenceLinks host={host} diagnosis={diagnosis} i18n={i18n} />}</div>;
 }
 
+async function openGrafana(load: () => Promise<ExpertLink>) {
+  // Reserve the tab during the user gesture, before the authorized query returns.
+  const tab = window.open("about:blank", "_blank");
+  try {
+    if (tab) tab.opener = null;
+    const { url } = await load();
+    if (!tab) window.location.assign(url);
+    else if (!tab.closed) tab.location.replace(url);
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
+}
+
 function DiagnosisEvidenceLinks({ host, diagnosis, i18n }: { host: PraxisMonitoringHost; diagnosis: DiagnosisCandidate; i18n: ReturnType<typeof createI18n> }) {
-  const [state, setState] = useState<{ status: "idle" | "loading" | "ready" | "error"; kind?: ExpertLinkKind; error?: unknown; link?: ExpertLink }>({ status: "idle" });
+  const [state, setState] = useState<{ status: "idle" | "loading" | "error"; kind?: ExpertLinkKind; error?: unknown }>({ status: "idle" });
   const allowed = host.hasCapability(monitoringCapabilities.expertLink);
-  async function generate(kind: ExpertLinkKind) {
+  async function openQuery(kind: ExpertLinkKind) {
     setState({ status: "loading", kind });
     try {
-      const link = await readDiagnosisLink(host, diagnosis.candidateId, kind);
-      setState({ status: "ready", kind, link });
+      await openGrafana(() => readDiagnosisLink(host, diagnosis.candidateId, kind));
+      setState({ status: "idle" });
     } catch (error) {
       setState({ status: "error", kind, error });
     }
   }
   if (!diagnosis.traceQuery && !diagnosis.logQuery) return null;
-  return <section className="pm-diagnosis-links"><h3 className="praxis-title">{i18n.t("serverOwnedQuery")}<praxis-tip label={i18n.t("serverOwnedQuery")} text={i18n.t("diagnosisQueryHelp")} /></h3><div>{diagnosis.traceQuery && <Button variant="outline" disabled={!allowed || state.status === "loading"} onClick={() => void generate("trace")}>{state.status === "loading" && state.kind === "trace" ? i18n.t("generatingLink") : i18n.t("traceView")}</Button>}{diagnosis.logQuery && <Button variant="outline" disabled={!allowed || state.status === "loading"} onClick={() => void generate("logs")}>{state.status === "loading" && state.kind === "logs" ? i18n.t("generatingLink") : i18n.t("logView")}</Button>}{state.link && <a className="pm-button pm-button-outline" href={state.link.url} target="_blank" rel="noopener noreferrer">{i18n.t("openGrafana")}<ExternalLink /></a>}</div>{!allowed && <p className="pm-form-error">{i18n.t("noAccess")}</p>}{state.status === "error" && <p className="pm-form-error">{failureMessage(state.error, i18n)}</p>}</section>;
+  function action(kind: ExpertLinkKind) {
+    const opening = state.status === "loading" && state.kind === kind;
+    return <Button variant="outline" disabled={!allowed || state.status === "loading"} onClick={() => void openQuery(kind)}>
+      {opening ? i18n.t("openingGrafana") : i18n.t(kind === "trace" ? "traceView" : "logView")}<ExternalLink />
+    </Button>;
+  }
+  return <section className="pm-diagnosis-links">
+    <h3 className="praxis-title">{i18n.t("serverOwnedQuery")}<praxis-tip label={i18n.t("serverOwnedQuery")} text={i18n.t("diagnosisQueryHelp")} /></h3>
+    <div>{diagnosis.traceQuery && action("trace")}{diagnosis.logQuery && action("logs")}</div>
+    {!allowed && <p className="pm-form-error">{i18n.t("noAccess")}</p>}
+    {state.status === "error" && <p className="pm-form-error" role="alert">{failureMessage(state.error, i18n)}</p>}
+  </section>;
 }
 
 function AlertSurface({ overview, i18n, onSelect }: { overview: Overview; i18n: ReturnType<typeof createI18n>; onSelect(value: ActiveAlert): void }) {
   if (overview.alerts.availability === "not_configured") return <section className="pm-evidence-section"><ModuleState icon={<Bell aria-hidden="true" />} title={i18n.t("alertMissing")} text={i18n.t("alertFeedNotConfigured")} /></section>;
   if (overview.alerts.availability === "unavailable") return <section className="pm-evidence-section"><ModuleState error icon={<AlertTriangle />} text={i18n.t("alertFeedUnavailable")} /></section>;
-  return <section className="pm-evidence-section"><SignalList values={overview.alerts.items} i18n={i18n} status={item => item.state} search={item => [item.owner, item.service, item.alertName].join(" ")}>
-    {items => <div className="pm-diagnosis-list">{items.map((value) => <Button unstyled key={value.fingerprint} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><span><strong>{value.alertName}</strong><small>{signalLabel(value.state, i18n)} · {alertImpact(value, i18n)}</small></span><span className="pm-owner-name" title={value.owner}>{metricName(value.owner, i18n)}</span><ArrowRight /></Button>)}</div>}</SignalList>{overview.alerts.items.length === 0 && <Empty text={i18n.t("alertFeedEmpty")} />}</section>;
+  return <section className="pm-evidence-section"><SignalList values={overview.alerts.items} chart={items=><EventChart items={items} i={i18n}/>} i18n={i18n} status={item => item.state} search={item => [item.owner, item.service, item.alertName, item.fingerprint, alertTitle(item, i18n), alertImpact(item, i18n)].join(" ")}>
+    {items => <div className="pm-diagnosis-list">{items.map((value) => <Button unstyled key={value.fingerprint} onClick={() => onSelect(value)}><Status i18n={i18n} severity={value.severity} value={value.severity} /><span><strong>{alertTitle(value, i18n)}</strong><small>{signalLabel(value.state, i18n)} · {alertImpact(value, i18n)}</small></span><span className="pm-owner-name" title={value.owner}>{metricName(value.owner, i18n)}</span><ArrowRight /></Button>)}</div>}</SignalList>{overview.alerts.items.length === 0 && <Empty text={i18n.t("alertFeedEmpty")} />}</section>;
 }
 
-function AlertDrawer({ host, alert, i18n, onAcknowledge }: { host: PraxisMonitoringHost; alert: ActiveAlert; i18n: ReturnType<typeof createI18n>; onAcknowledge(): void }) {
+function AlertDrawer({ host, alert, i18n, onMaintenance }: { host: PraxisMonitoringHost; alert: ActiveAlert; i18n: ReturnType<typeof createI18n>; onMaintenance(): void }) {
   const [timeline, setTimeline] = useState<{ status: "loading" | "ready" | "error"; error?: unknown; value?: IncidentTimeline }>({ status: "loading" });
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [noteBody, setNoteBody] = useState("");
-  const [noteFailure, setNoteFailure] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [body, setBody] = useState("");
+  const [failure, setFailure] = useState("");
+  const [pending, setPending] = useState<"ack" | "note">();
+  const canNote = host.hasCapability(monitoringCapabilities.note);
+  const canAck = host.hasCapability(monitoringCapabilities.acknowledge) && timeline.status === "ready" && !timeline.value?.acknowledgement;
   const loadTimeline = useCallback((signal?: AbortSignal) => readIncidentTimeline(host, alert, signal)
     .then((value) => setTimeline({ status: "ready", value }))
     .catch((error: unknown) => { if (!signal?.aborted) setTimeline({ status: "error", error }); }), [host, alert]);
@@ -335,13 +410,45 @@ function AlertDrawer({ host, alert, i18n, onAcknowledge }: { host: PraxisMonitor
     ...(timeline.value.acknowledgement ? [{ key: timeline.value.acknowledgement.acknowledgementID, kind: "acknowledgement" as const, body: timeline.value.acknowledgement.reason, actor: timeline.value.acknowledgement.acknowledgedBy, at: timeline.value.acknowledgement.acknowledgedAt }] : []),
     ...timeline.value.notes.map((note) => ({ key: note.noteID, kind: "note" as const, body: note.body, actor: note.createdBy, at: note.createdAt })),
   ].sort((left, right) => Date.parse(right.at) - Date.parse(left.at)) : [];
-  async function submitNote() {
-    setSubmitting(true); setNoteFailure("");
-    try { await appendOperatorNote(host, alert, noteBody); setNoteBody(""); setNoteOpen(false); await loadTimeline(); }
-    catch (error) { setNoteFailure(failureMessage(error, i18n, true)); }
-    finally { setSubmitting(false); }
+  async function submit(action: "ack" | "note") {
+    if (pending || !body.trim()) return;
+    setPending(action);
+    setFailure("");
+    try {
+      if (action === "ack") await acknowledgeAlert(host, alert, body);
+      else await appendOperatorNote(host, alert, body);
+      setBody("");
+      await loadTimeline();
+    } catch (error) {
+      setFailure(failureMessage(error, i18n, true));
+    } finally {
+      setPending(undefined);
+    }
   }
-  return <div className="pm-drawer-body"><Status i18n={i18n} severity={alert.severity} value={alert.severity} /><h2>{alert.alertName}</h2><p>{alertImpact(alert, i18n)}</p><dl><div><dt>{i18n.t("owner")}</dt><dd>{alert.owner}</dd></div>{alert.service && <div><dt>{i18n.t("serviceLabel")}</dt><dd><code>{alert.service}</code></dd></div>}<div><dt>{i18n.t("state")}</dt><dd>{signalLabel(alert.state, i18n)}</dd></div><div><dt>{i18n.t("startedAt")}</dt><dd>{i18n.date(alert.startsAt)}</dd></div><div><dt>{i18n.t("updatedAt")}</dt><dd>{i18n.date(alert.updatedAt)}</dd></div><div><dt>{i18n.t("fingerprint")}</dt><dd><code>{alert.fingerprint}</code></dd></div></dl><div className="pm-drawer-actions">{host.hasCapability(monitoringCapabilities.acknowledge) && <Button onClick={onAcknowledge}>{i18n.t("acknowledge")}<ArrowRight /></Button>}{host.hasCapability(monitoringCapabilities.note) && <Button variant="outline" onClick={() => setNoteOpen(true)}><MessageSquareText />{i18n.t("addNote")}</Button>}</div><section className="pm-timeline"><div className="pm-timeline-header"><h3>{i18n.t("operatorTimeline")}</h3>{timeline.status === "error" && <Button variant="ghost" onClick={() => void loadTimeline()}>{i18n.t("retry")}</Button>}</div>{timeline.status === "loading" && <p>{i18n.t("loading")}</p>}{timeline.status === "error" && <p className="pm-form-error">{failureMessage(timeline.error, i18n)}</p>}{timeline.status === "ready" && entries.length === 0 && <p>{i18n.t("timelineEmpty")}</p>}{entries.map((entry) => <article key={entry.key}><span><MessageSquareText /></span><div><strong>{entry.kind === "acknowledgement" ? i18n.t("acknowledged") : i18n.t("operatorNote")}</strong><p>{entry.body}</p><small>{entry.actor} · {i18n.date(entry.at)}</small></div></article>)}</section><Dialog open={noteOpen} onOpenChange={(open) => { if (!submitting) setNoteOpen(open); }} title={i18n.t("noteTitle")} description={i18n.t("noteHelp")}><div className="pm-form"><label><span className="praxis-title">{i18n.t("noteBody")}<praxis-tip label={i18n.t("noteBody")} text={i18n.t("credentialWarning")} /></span><Textarea value={noteBody} maxLength={2000} rows={7} onChange={(event) => setNoteBody(event.target.value)} /></label>{noteFailure && <p className="pm-form-error" role="alert">{noteFailure}</p>}<div className="pm-dialog-actions"><Button variant="ghost" disabled={submitting} onClick={() => setNoteOpen(false)}>{i18n.t("cancel")}</Button><Button disabled={submitting || noteBody.trim().length === 0} onClick={() => void submitNote()}>{submitting ? i18n.t("submitting") : i18n.t("submit")}</Button></div></div></Dialog></div>;
+  return <div className="pm-drawer-body"><Status i18n={i18n} severity={alert.severity} value={alert.severity} /><h2>{alertTitle(alert,i18n)}</h2><p>{alertImpact(alert, i18n)}</p><AlertAdvice key={alert.fingerprint+alert.startsAt} host={host} alert={alert} /><dl><div><dt>{i18n.t("owner")}</dt><dd>{alert.owner}</dd></div>{alert.service && <div><dt>{i18n.t("serviceLabel")}</dt><dd><code>{alert.service}</code></dd></div>}<div><dt>{i18n.t("state")}</dt><dd>{signalLabel(alert.state, i18n)}</dd></div><div><dt>{i18n.t("startedAt")}</dt><dd>{i18n.date(alert.startsAt)}</dd></div><div><dt>{i18n.t("updatedAt")}</dt><dd>{i18n.date(alert.updatedAt)}</dd></div><div><dt>{i18n.t("fingerprint")}</dt><dd><code>{alert.fingerprint}</code></dd></div></dl>
+    <div className="pm-form">
+      {timeline.value?.acknowledgement && <strong>{i18n.t("acknowledged")}</strong>}
+      {(canAck || canNote) && <label>
+        <span className="praxis-title">{canAck ? i18n.t("reason") : i18n.t("noteBody")}
+          <praxis-tip label={i18n.t("credentialWarning")} text={i18n.t("credentialWarning")} />
+        </span>
+        <Textarea value={body} disabled={!!pending} maxLength={canNote ? 2000 : 512} rows={3}
+          placeholder={canAck ? i18n.t("acknowledgeHelp") : i18n.t("noteHelp")}
+          onChange={event => { setBody(event.target.value); setFailure(""); }} />
+        {canAck && body.length > 512 && <span>{wording(i18n,"确认理由最多 512 个字符","Acknowledgement reasons are limited to 512 characters","確認理由は512文字以内です")}</span>}
+      </label>}
+      {failure && <p className="pm-form-error" role="alert">{failure}</p>}
+      <div className="pm-drawer-actions">
+        {canAck && <Button disabled={!!pending || !body.trim() || body.length > 512} onClick={() => void submit("ack")}>
+          {pending === "ack" ? i18n.t("submitting") : i18n.t("acknowledge")}
+        </Button>}
+        {canNote && <Button variant="outline" disabled={!!pending || timeline.status === "loading" || !body.trim()} onClick={() => void submit("note")}>
+          <MessageSquareText />{pending === "note" ? i18n.t("submitting") : i18n.t("addNote")}
+        </Button>}
+        {host.hasCapability(monitoringCapabilities.maintenance) && <Button variant="outline" onClick={onMaintenance}><Wrench />{i18n.t("createMaintenance")}</Button>}
+      </div>
+    </div>
+    <section className="pm-timeline"><div className="pm-timeline-header"><h3>{i18n.t("operatorTimeline")}</h3>{timeline.status === "error" && <Button variant="ghost" onClick={() => void loadTimeline()}>{i18n.t("retry")}</Button>}</div>{timeline.status === "loading" && <p>{i18n.t("loading")}</p>}{timeline.status === "error" && <p className="pm-form-error">{failureMessage(timeline.error, i18n)}</p>}{timeline.status === "ready" && entries.length === 0 && <p>{i18n.t("timelineEmpty")}</p>}{entries.map((entry) => <article key={entry.key}><span><MessageSquareText /></span><div><strong>{entry.kind === "acknowledgement" ? i18n.t("acknowledged") : i18n.t("operatorNote")}</strong><p>{entry.body}</p><small>{entry.actor} · {i18n.date(entry.at)}</small></div></article>)}</section></div>;
 }
 
 function ServiceSurface({ overview, i18n, onSelect }: { overview: Overview; i18n: ReturnType<typeof createI18n>; onSelect(value: DiagnosisCandidate): void }) {
@@ -352,11 +459,11 @@ function ServiceSurface({ overview, i18n, onSelect }: { overview: Overview; i18n
   });
   return <section className="pm-evidence-section">
     {!owners.length ? <Empty text={i18n.t("filterEmpty")} /> :
-      <SignalList values={owners} i18n={i18n} search={item => item.owner} status={item => item.state}>
+      <SignalList values={owners} chart={items=><Matrix overview={overview} owners={items.map(x=>x.owner)} i={i18n}/>} i18n={i18n} search={item => item.owner} status={item => item.state}>
         {items => <div className="pm-owner-grid">{items.map(({ owner, state, strongest }) =>
           <article key={owner}><Server aria-hidden="true" /><div>
             <strong>{metricName(owner, i18n)}</strong>
-            <code>{owner}</code>
+
             <span>{i18n.t("capacityCount")} {overview.capacities.filter(item => item.owner === owner).length} · {i18n.t("queueCount")} {overview.queues.filter(item => item.owner === owner).length}</span>
           </div><Status i18n={i18n} severity={state} value={state} />
             {strongest && <Button unstyled className="pm-service-link" onClick={() => onSelect(strongest)}>
@@ -370,10 +477,12 @@ function ServiceSurface({ overview, i18n, onSelect }: { overview: Overview; i18n
 }
 
 function PipelineSurface({ overview, i18n }: { overview: Overview; i18n: ReturnType<typeof createI18n> }) {
-	if (overview.pipeline.availability === "not_configured") return <section className="pm-evidence-section"><ModuleState icon={<ChartNoAxesCombined aria-hidden="true" />} title={i18n.t("pipelineMissing")} text={i18n.t("pipelineNotConfigured")} /></section>;
-	if (overview.pipeline.availability === "unavailable") return <section className="pm-evidence-section"><ModuleState error icon={<AlertTriangle />} text={i18n.t("pipelineUnavailable")} /></section>;
 	const components = Object.fromEntries(overview.pipeline.components.map((value) => [value.key, value])) as Record<PipelineComponent["key"], PipelineComponent>;
-	return <section className="pm-evidence-section"><div className="pm-pipeline-stages">
+	return <section className="pm-evidence-section">
+    {overview.pipeline.availability !== "available" && <p className="pm-pipeline-note" role="status">
+      {overview.pipeline.availability === "not_configured" ? i18n.t("pipelineNotConfigured") : i18n.t("pipelineUnavailable")}
+    </p>}
+    <div className="pm-pipeline-stages">
 		<PipelineStage title={i18n.t("pipelineCollection")} items={[components.prometheus, components.collector]} i18n={i18n} />
 		<ArrowRight className="pm-pipeline-arrow" />
 		<PipelineStage title={i18n.t("pipelineProcessing")} items={[components.alertmanager, components.tempo, components.loki]} i18n={i18n} />
@@ -420,14 +529,14 @@ function ControlsSurface({ host, revision }: { host: PraxisMonitoringHost; revis
 	async function confirmCancel() {
 		if (!selected) return;
 		setSubmitting(true); setFailure("");
-		try { await cancelMaintenance(host, selected); setSelected(undefined); await load(); }
+		try { await cancelMaintenance(host, selected); setInspected(current => current?.windowID === selected.windowID ? undefined : current); setSelected(undefined); await load(); }
 		catch (error) { setFailure(failureMessage(error, i18n, true)); }
 		finally { setSubmitting(false); }
 	}
 	return <section className="pm-evidence-section">
 		{state.status === "loading" && <ModuleState icon={<Activity />} text={i18n.t("loading")} />}
 		{state.status === "error" && <ModuleState error icon={<AlertTriangle />} text={failureMessage(state.error, i18n)} action={<Button variant="outline" onClick={() => void load()}>{i18n.t("retry")}</Button>} />}
-		{state.status === "ready" && state.items.length > 0 && <SignalList values={state.items} i18n={i18n} paginate={false} status={item => item.status}
+		{state.status === "ready" && state.items.length > 0 && <SignalList values={state.items} chart={items=><WindowChart items={items} i={i18n}/>} i18n={i18n} paginate={false} status={item => item.status}
       search={item => [item.owner, item.serviceName, item.alertName].join(" ")}
       label={status => maintenanceState(status as MaintenanceWindow["status"], i18n)}>
       {items => <div className="pm-table-wrap" data-praxis-records><table className="pm-table"><thead><tr><th>{i18n.t("owner")}</th><th>{i18n.t("maintenanceScope")}</th><th>{i18n.t("state")}</th><th>{i18n.t("silenceState")}</th><th>{i18n.t("startsAt")}</th><th>{i18n.t("endsAt")}</th><th className="pm-actions-col">{i18n.t("actions")}</th></tr></thead><tbody>{items.map((value) => {
@@ -483,49 +592,61 @@ function silenceState(value: MaintenanceWindow["silenceState"], i18n: ReturnType
 
 function TraceEntrySurface({ host, overview }: { host: PraxisMonitoringHost; overview: Overview }) {
   const i18n = createI18n(host.locale);
-  const services = [...new Set([
-    ...overview.diagnosis.candidates.map((value) => value.module),
-    ...overview.capacities.map((value) => value.owner),
-    ...overview.queues.map((value) => value.owner),
-    ...overview.dependencies.map((value) => value.owner),
-    "praxis-monitoring",
-  ])].sort();
+  const serviceLabels: Record<string,string> = {
+    praxis_console: "console", praxis_control: "control", "domainry-identity": "identity",
+    praxis_llm_guard: "guard", praxis_llm_gateway: "llm_gateway", praxis_llm_usage: "usage", praxis_secret: "secret",
+    "praxis-monitoring": wording(i18n,"监控服务","Monitoring","監視"), "praxis-plugins":wording(i18n,"插件管理","Plugins","プラグイン"), "praxis-git-broker":wording(i18n,"代码仓库","Repositories","リポジトリ"),
+  };
+  const services = [...new Set([...Object.keys(serviceLabels),
+    ...overview.diagnosis.candidates.flatMap(x=>[x.traceQuery?.service,x.logQuery?.service].filter((v):v is string=>!!v))])];
   const now = new Date();
-  const [kind, setKind] = useState<ExpertLinkKind>("trace");
+
   const [traceID, setTraceID] = useState("");
   const [service, setService] = useState(services[0] ?? "praxis-monitoring");
   const [startsAt, setStartsAt] = useState(localDateTime(new Date(now.getTime() - 60 * 60 * 1000)));
   const [endsAt, setEndsAt] = useState(localDateTime(now));
-  const [state, setState] = useState<{ status: "idle" | "loading" | "ready" | "error"; link?: ExpertLink; error?: unknown }>({ status: "idle" });
+  const [state, setState] = useState<{ status: "idle" | "loading" | "error"; kind?: ExpertLinkKind; error?: unknown }>({ status: "idle" });
   const allowed = host.hasCapability(monitoringCapabilities.expertLink);
-  const validTrace = traceIDPattern.test(traceID);
+  const validTrace = !traceID || traceIDPattern.test(traceID);
   const invalidTime = Boolean(startsAt && endsAt && endsAt <= startsAt);
-  const canGenerate = allowed && state.status !== "loading" && validTrace && !!startsAt && !!endsAt && !invalidTime;
-  async function generate() {
-    if (!canGenerate) return;
-    setState({ status: "loading" });
+  const canOpen = allowed && state.status !== "loading" && validTrace && !!startsAt && !!endsAt && !invalidTime;
+  async function openQuery(kind: ExpertLinkKind) {
+    if (!canOpen) return;
+    setState({ status: "loading", kind });
     try {
-      const link = await readExpertLink(host, { kind, traceID, service, startsAt: new Date(startsAt), endsAt: new Date(endsAt) });
-      setState({ status: "ready", link });
+      await openGrafana(() => readExpertLink(host, { kind, traceID, service, startsAt: new Date(startsAt), endsAt: new Date(endsAt) }));
+      setState({ status: "idle" });
     } catch (error) {
       setState({ status: "error", error });
     }
   }
+  function recent(minutes: number) {
+    const end = new Date();
+    setStartsAt(localDateTime(new Date(end.getTime() - minutes * 60_000)));
+    setEndsAt(localDateTime(end));
+    setState({ status: "idle" });
+  }
   return <section className="pm-expert-entry">
     <div className="pm-expert-context"><SectionHeader icon={<ShieldCheck />} title={i18n.t("serverOwnedQuery")} description={i18n.t("serverOwnedQueryHelp")} /></div>
-    <form className="pm-expert-form" onSubmit={(event) => { event.preventDefault(); void generate(); }}>
+    <form className="pm-expert-form" onSubmit={event => { event.preventDefault(); void openQuery("trace"); }}>
       <fieldset className="pm-query-fields" disabled={state.status === "loading"}>
-      <label>{i18n.t("evidenceKind")}<Select value={kind} onChange={(event) => { setKind(event.target.value as ExpertLinkKind); setState({ status: "idle" }); }}><SelectOption value="trace">{i18n.t("traceView")}</SelectOption><SelectOption value="logs">{i18n.t("logView")}</SelectOption></Select></label>
-      <label>{i18n.t("serviceLabel")}<Select value={service} onChange={(event) => { setService(event.target.value); setState({ status: "idle" }); }}>{services.map((value) => <SelectOption key={value} value={value}>{metricName(value, i18n)}</SelectOption>)}</Select></label>
-      <label className="pm-form-wide">{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} placeholder="0123456789abcdef0123456789abcdef" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
+      <label>{i18n.t("serviceLabel")}<Select value={service} onChange={(event) => { setService(event.target.value); setState({ status: "idle" }); }}>{services.map((value) => <SelectOption key={value} value={value}>{metricName(serviceLabels[value] ?? value, i18n)}</SelectOption>)}</Select></label>
+      <label>{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} placeholder="0123456789abcdef0123456789abcdef" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
       <label>{i18n.t("startsAt")}<Input type="datetime-local" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setState({ status: "idle" }); }} /></label>
       <label>{i18n.t("endsAt")}<Input type="datetime-local" value={endsAt} onChange={(event) => { setEndsAt(event.target.value); setState({ status: "idle" }); }} /></label>
+      <div className="pm-form-wide pm-duration">
+        {wording(i18n,"最近","Last","直近")}
+        {[15, 60, 360].map(minutes => <Button type="button" key={minutes} variant="outline" onClick={() => recent(minutes)}>{formatDuration(minutes * 60, i18n)}</Button>)}
+      </div>
       </fieldset>
       {traceID && !validTrace && <p className="pm-form-error pm-form-wide">{i18n.t("invalidTrace")}</p>}
       {invalidTime && <p className="pm-form-error pm-form-wide" role="alert">{i18n.t("invalidTime")}</p>}
       {!allowed && <p className="pm-form-error pm-form-wide">{i18n.t("noAccess")}</p>}
       {state.status === "error" && <p className="pm-form-error pm-form-wide">{failureMessage(state.error, i18n)}</p>}
-      <div className="pm-expert-actions pm-form-wide"><Button type="submit" disabled={!canGenerate}>{state.status === "loading" ? i18n.t("generatingLink") : i18n.t("generateLink")}</Button>{state.link && <a className="pm-button pm-button-outline pm-expert-link" href={state.link.url} target="_blank" rel="noopener noreferrer">{i18n.t("openGrafana")}<ExternalLink /></a>}</div>
+      <div className="pm-expert-actions pm-form-wide">
+        <Button type="submit" disabled={!canOpen}>{i18n.t(state.kind === "trace" ? "openingGrafana" : "traceView")}<ExternalLink /></Button>
+        <Button type="button" variant="outline" disabled={!canOpen} onClick={() => void openQuery("logs")}>{i18n.t(state.kind === "logs" ? "openingGrafana" : "logView")}<ExternalLink /></Button>
+      </div>
     </form>
   </section>;
 }
@@ -535,15 +656,12 @@ function localDateTime(value: Date): string {
   return new Date(value.getTime() - offset).toISOString().slice(0, 16);
 }
 
-function AcknowledgeDialog({ host, alert, open, onOpenChange, onComplete }: { host: PraxisMonitoringHost; alert?: ActiveAlert; open: boolean; onOpenChange(value: boolean): void; onComplete(): void }) {
-  const i18n = createI18n(host.locale); const [reason, setReason] = useState(""); const [failure, setFailure] = useState(""); const [submitting, setSubmitting] = useState(false);
-  async function submit() { if (!alert) return; setSubmitting(true); setFailure(""); try { await acknowledgeAlert(host, alert, reason); setReason(""); onComplete(); } catch (error) { setFailure(failureMessage(error, i18n, true)); } finally { setSubmitting(false); } }
-  return <Dialog open={open} onOpenChange={next => { if (!submitting) onOpenChange(next); }} title={i18n.t("acknowledgeTitle")} description={i18n.t("acknowledgeHelp")}><div className="pm-form"><label>{i18n.t("reason")}<Textarea value={reason} maxLength={512} rows={5} onChange={(event) => setReason(event.target.value)} /></label>{failure && <p className="pm-form-error" role="alert">{failure}</p>}<div className="pm-dialog-actions"><Button variant="ghost" disabled={submitting} onClick={() => onOpenChange(false)}>{i18n.t("cancel")}</Button><Button disabled={submitting || reason.trim().length === 0} onClick={() => void submit()}>{submitting ? i18n.t("submitting") : i18n.t("submit")}</Button></div></div></Dialog>;
-}
-
-function MaintenanceDialog({ host, overview, open, onOpenChange, onComplete }: { host: PraxisMonitoringHost; overview: Overview; open: boolean; onOpenChange(value: boolean): void; onComplete(): void }) {
+function MaintenanceDialog({ source, host, overview, open, onOpenChange, onComplete }: { source?: ActiveAlert; host: PraxisMonitoringHost; overview: Overview; open: boolean; onOpenChange(value: boolean): void; onComplete(): void }) {
   const i18n = createI18n(host.locale); const owners = serviceOwners(overview);
-  const [owner, setOwner] = useState(""); const [service, setService] = useState(""); const [alert, setAlert] = useState(""); const [reason, setReason] = useState(""); const [start, setStart] = useState(""); const [end, setEnd] = useState(""); const [submitting, setSubmitting] = useState(false); const [failure, setFailure] = useState("");
+  const [owner, setOwner] = useState(source?.owner ?? "");
+  const [service, setService] = useState(source?.service ?? "");
+  const [alert, setAlert] = useState(source?.alertName ?? "");
+  const [reason, setReason] = useState(""); const [start, setStart] = useState(""); const [end, setEnd] = useState(""); const [submitting, setSubmitting] = useState(false); const [failure, setFailure] = useState("");
   const matching = overview.alerts.items.filter(item => item.owner === owner);
   const serviceOptions = [...new Set(matching.map(item => item.service).filter((name): name is string => !!name))];
   const alertOptions = [...new Set(matching.filter(item => !service || item.service === service).map(item => item.alertName))];
@@ -610,5 +728,6 @@ const alertImpactKeys: Record<string, MessageKey> = {
 };
 
 function alertImpact(value: ActiveAlert, i18n: ReturnType<typeof createI18n>): string {
+  if(i18n.locale==="zh-CN"&&planImpact(value))return planImpact(value)!;
   return i18n.t(alertImpactKeys[value.businessImpact ?? ""] ?? "alertImpactUnknown");
 }

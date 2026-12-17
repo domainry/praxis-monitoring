@@ -175,32 +175,9 @@ func (client *Client) Read(ctx context.Context, tenantID string, now time.Time) 
 	form.Set("time", strconv.FormatInt(now.UTC().Unix(), 10))
 	form.Set("timeout", "5s")
 	form.Set("limit", strconv.Itoa(maximumSeries))
-	target := *configured.endpoint
-	target.Path = strings.TrimRight(target.Path, "/") + "/api/v1/query"
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader(form.Encode()))
+	payload, err := client.query(ctx, tenantID, configured, "/api/v1/query", form)
 	if err != nil {
-		return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
-	}
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if configured.audience != "" {
-		token, tokenErr := client.issuer.Token(ctx, tenantID, configured.audience, []serviceidentity.Grant{{Resource: "monitoring.pipeline", Action: "read"}})
-		if tokenErr != nil {
-			return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
-		}
-		request.Header.Set("Authorization", "Bearer "+token.Bearer())
-	}
-	response, err := configured.httpClient.Do(request)
-	if err != nil {
-		return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK || !jsonContentType(response.Header.Get("Content-Type")) || response.ContentLength > maximumResponseBytes {
-		return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
-	}
-	payload, err := io.ReadAll(io.LimitReader(response.Body, maximumResponseBytes+1))
-	if err != nil || len(payload) > maximumResponseBytes {
-		return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
+		return domain.PipelineSnapshot{}, err
 	}
 	defer clear(payload)
 	return parseResponse(payload, configured.jobs, client.freshness, now.UTC())
@@ -405,4 +382,35 @@ func allowedAddress(address netip.Addr, development bool, networkScope string) b
 		return networkScope == "private_service"
 	}
 	return networkScope == "public"
+}
+
+func (client *Client) query(ctx context.Context, tenantID string, configured profile, suffix string, form url.Values) ([]byte, error) {
+	target := *configured.endpoint
+	target.Path = strings.TrimRight(target.Path, "/") + suffix
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, domain.ErrPipelineUnavailable
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if configured.audience != "" {
+		token, tokenErr := client.issuer.Token(ctx, tenantID, configured.audience, []serviceidentity.Grant{{Resource: "monitoring.pipeline", Action: "read"}})
+		if tokenErr != nil {
+			return nil, domain.ErrPipelineUnavailable
+		}
+		request.Header.Set("Authorization", "Bearer "+token.Bearer())
+	}
+	response, err := configured.httpClient.Do(request)
+	if err != nil {
+		return nil, domain.ErrPipelineUnavailable
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || !jsonContentType(response.Header.Get("Content-Type")) || response.ContentLength > maximumResponseBytes {
+		return nil, domain.ErrPipelineUnavailable
+	}
+	payload, err := io.ReadAll(io.LimitReader(response.Body, maximumResponseBytes+1))
+	if err != nil || len(payload) > maximumResponseBytes {
+		return nil, domain.ErrPipelineUnavailable
+	}
+	return payload, nil
 }

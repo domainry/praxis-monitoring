@@ -11,10 +11,11 @@ interface SignalListProps<T> {
   status: (value: T) => string;
   label?: (status: string) => string;
   paginate?: boolean;
+  chart?: (matches: T[]) => ReactNode;
   children: (items: T[]) => ReactNode;
 }
 
-export function SignalList<T extends { owner: string }>({ values, search, status, label, paginate = true, i18n, children }: SignalListProps<T>) {
+export function SignalList<T extends { owner: string }>({ values, search, status, label, paginate = true, i18n, chart, children }: SignalListProps<T>) {
   const [term, setTerm] = useState("");
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
@@ -48,16 +49,17 @@ export function SignalList<T extends { owner: string }>({ values, search, status
         <SelectOption value="all">{i18n.t("allServices")}</SelectOption>
         {owners.map(key => <SelectOption key={key} value={key}>{metricName(key, i18n)}</SelectOption>)}
       </Select>}
-      <Select aria-label={i18n.t("state")} value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }}>
+      {(statuses.size > 1 || filter !== "all") && <Select aria-label={i18n.t("state")} value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }}>
         <SelectOption value="all">{i18n.t("filtersAll")}</SelectOption>
         {[...statuses].map(state => <SelectOption key={state} value={state}>{label ? label(state) : signalLabel(state, i18n)}</SelectOption>)}
-      </Select>
+      </Select>}
       {(term || owner || filter !== "all") && <Button variant="outline" onClick={() => { setTerm(""); setOwner(""); setFilter("all"); setPage(1); }}>{i18n.t("clearFilters")}</Button>}
       <span className="praxis-title"><span role="status">{i18n.number(matches.length, 0)} / {i18n.number(values.length, 0)}</span>{matches.length > 0 && <praxis-tip label={i18n.t("signal")} text={i18n.t("readingsHelp")} />}</span>
     </div>
     {matches.length ? <>
+      {chart?.(matches)}
       {children(visible)}
-      {paginate && <footer className="pm-pagination">
+      {paginate && matches.length > 10 && <footer className="pm-pagination">
         <span>{i18n.t("pageSummary", { start: i18n.number((currentPage - 1) * pageSize + 1, 0), end: i18n.number(Math.min(currentPage * pageSize, matches.length), 0), total: i18n.number(matches.length, 0) })}</span>
         <div className="pm-pagination__controls">
           <label>

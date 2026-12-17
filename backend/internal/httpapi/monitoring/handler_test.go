@@ -80,10 +80,11 @@ func TestPoliciesDeclareExactAllowedQueryParameters(t *testing.T) {
 		t.Fatalf("build policies: %v", err)
 	}
 	expected := map[string][]string{
+		"monitoring.history.read":           {"window"},
 		"monitoring.overview.read":          nil,
 		"monitoring.expert_link.read":       {"kind", "trace_id", "service", "from_ms", "to_ms"},
 		"monitoring.diagnosis_link.read":    {"kind", "candidate_id"},
-		"monitoring.diagnosis.ai.read":      nil,
+		"monitoring.diagnosis.ai.read":      {"alert_fingerprint", "alert_starts_at"},
 		"monitoring.incident.timeline.read": {"alert_fingerprint", "alert_starts_at"},
 		"monitoring.maintenance.list":       {"page", "page_size"},
 	}
@@ -137,6 +138,10 @@ type stubClock struct{ now time.Time }
 func (c stubClock) Now() time.Time { return c.now }
 
 type stubApplication struct{}
+
+func (stubApplication) History(context.Context, string, string) (monitoringdomain.History, error) {
+	return monitoringdomain.History{}, nil
+}
 
 func (stubApplication) Overview(context.Context, string) (monitoringdomain.Overview, error) {
 	return monitoringdomain.Overview{Status: "healthy"}, nil
@@ -224,6 +229,9 @@ func TestHandlerTransportAllowsDeclaredQueriesAndRejectsLeadingZeroIfMatch(t *te
 	}{
 		{"/api/monitoring-management/v1/diagnosis-links?kind=logs&candidate_id=dependency%3Aruntime%3Adatabase", http.StatusOK},
 		{"/api/monitoring-management/v1/diagnosis-links?kind=logs&candidate_id=dependency%3Aruntime%3Adatabase&orgId=99", http.StatusBadRequest},
+		{"/api/monitoring-management/v1/history?window=24h", http.StatusOK},
+		{"/api/monitoring-management/v1/history?window=7d", http.StatusOK},
+		{"/api/monitoring-management/v1/history?window=30d", http.StatusBadRequest},
 		{"/api/monitoring-management/v1/expert-links?kind=trace&trace_id=0123456789abcdef0123456789abcdef&service=praxis-control&from_ms=1797162000000&to_ms=1797163000000", http.StatusOK},
 		{"/api/monitoring-management/v1/alerts/incident-timeline?alert_fingerprint=0123456789abcdef&alert_starts_at=2026-12-13T11%3A00%3A00Z", http.StatusOK},
 	} {
@@ -507,4 +515,10 @@ func TestHTTPDiagnosisLinksCorrelatePrometheusExemplarAndAIDiagnosisProtectsDete
 	if outInj.AI.Status != monitoringdomain.AIDiagnosisQuarantined || outInj.AI.Advisory != nil {
 		t.Fatalf("expected quarantined AI diagnosis, got %+v", outInj.AI)
 	}
+}
+func (stubApplication) AlertAnalysis(context.Context, string, string, time.Time) (monitoringdomain.AlertAnalysis, error) {
+	return monitoringdomain.AlertAnalysis{}, nil
+}
+func (endToEndTestApplication) AlertAnalysis(context.Context, string, string, time.Time) (monitoringdomain.AlertAnalysis, error) {
+	return monitoringdomain.AlertAnalysis{}, nil
 }

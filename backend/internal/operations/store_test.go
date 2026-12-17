@@ -2,19 +2,24 @@ package operations
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 )
 
 func TestOperationsO01O02O03RealExecution(t *testing.T) {
-	store, err := NewStore(filepath.Join(t.TempDir(), "ops.db"))
+	db, err := sql.Open("pgx", testDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer db.Close()
+	store, err := NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	ctx := context.Background()
 
 	// O01: Unknown telemetry -> status MUST be "unknown", NEVER "healthy"

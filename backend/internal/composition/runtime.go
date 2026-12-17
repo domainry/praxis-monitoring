@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"os"
+
 	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
@@ -175,9 +175,17 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 		closeHost()
 		return nil, err
 	}
-	var businessOps http.Handler
-	if opsStore, opsErr := operations.NewStore(os.Getenv("PRAXIS_MONITORING_OPS_DB")); opsErr == nil {
-		businessOps, _ = operationsapi.NewRoutes(identity.Authenticator(), opsStore, liveTelemetryProbe{collector: application})
+	opsStore, err := operations.NewStore(host.Database())
+	if err != nil {
+		closeIdentity()
+		closeHost()
+		return nil, err
+	}
+	businessOps, err := operationsapi.NewRoutes(identity.Authenticator(), opsStore, liveTelemetryProbe{collector: application})
+	if err != nil {
+		closeIdentity()
+		closeHost()
+		return nil, err
 	}
 	router, err := httpapi.NewRouter(httpapi.RouterDependencies{
 		PermissionUsages: usageRoutes,
@@ -249,6 +257,10 @@ type monitoringApplication struct {
 	expertLinks *grafanalinks.Builder
 	aiDiagnosis *aidiagnosis.Client
 	operator    *operatorCapabilities
+}
+
+func (application monitoringApplication) History(ctx context.Context, tenantID, window string) (monitoringdomain.History, error) {
+	return application.pipeline.History(ctx, tenantID, window, application.operator.Now())
 }
 
 func (application monitoringApplication) Overview(ctx context.Context, tenantID string) (monitoringhandlers.Overview, error) {
@@ -446,4 +458,19 @@ func (runtime *Runtime) Close() error {
 		databaseErr = runtime.host.Close()
 	}
 	return errors.Join(scrapeErr, identityErr, databaseErr)
+}
+
+func (application monitoringApplication) AlertAnalysis(ctx context.Context, tenant, fingerprint string, started time.Time) (monitoringdomain.AlertAnalysis, error) {
+	alerts, err := application.ListActive(ctx, tenant)
+	if err != nil {
+		return monitoringdomain.AlertAnalysis{}, err
+	}
+	for _, a := range alerts {
+		if a.Fingerprint != fingerprint || !a.StartsAt.Equal(started) {
+			continue
+		}
+		metrics := application.pipeline.AlertMetrics(ctx, tenant, a)
+		return monitoringhandlers.AnalyzeAlert(ctx, application, tenant, a, metrics, application.operator.Now()), nil
+	}
+	return monitoringdomain.AlertAnalysis{}, domain.ErrConflict
 }
