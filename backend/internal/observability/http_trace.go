@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -263,6 +264,25 @@ func WrapHTTPWithTracer(tracer *HTTPTracer, next http.Handler) http.Handler {
 		cw := &statusCaptureWriter{ResponseWriter: w, status: http.StatusOK}
 		started := time.Now().UTC()
 		next.ServeHTTP(cw, req)
+		durMs := time.Since(started).Milliseconds()
+
+		if cw.status >= 400 {
+			lvl := slog.LevelWarn
+			if cw.status >= 500 {
+				lvl = slog.LevelError
+			}
+			svcName := "praxis-service"
+			if tracer != nil && tracer.serviceName != "" {
+				svcName = tracer.serviceName
+			}
+			LogBizEvent(req.Context(), nil, lvl, svcName, "http.request.failed", map[string]any{
+				"method":      r.Method,
+				"path":        r.URL.Path,
+				"http_status": cw.status,
+				"request_id":  strings.TrimSpace(r.Header.Get("X-Request-ID")),
+				"duration_ms": durMs,
+			})
+		}
 
 		if tracer != nil && tracer.endpoint != "" {
 			tenantID := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
