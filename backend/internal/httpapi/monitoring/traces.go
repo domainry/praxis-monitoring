@@ -99,6 +99,7 @@ type traceLogEntry struct {
 
 type traceDetailResponse struct {
 	TraceID         string           `json:"trace_id"`
+	StartMs         int64            `json:"start_ms"`
 	TotalDurationMs float64          `json:"total_duration_ms"`
 	SpanCount       int              `json:"span_count"`
 	ErrorCount      int              `json:"error_count"`
@@ -174,7 +175,7 @@ func handleTracesSearch(ctx context.Context, tenantID string, rawQuery string) (
 			TraceID:       traceID,
 			RootService:   rootSvc,
 			RootOperation: rootOp,
-			StartMs:       time.Now().UnixMilli(),
+			StartMs:       detail.StartMs,
 			DurationMs:    int64(detail.TotalDurationMs),
 		}}}, http.StatusOK, ""
 	}
@@ -500,6 +501,7 @@ func handleTracesDetail(ctx context.Context, tenantID string, rawQuery string) (
 
 	return traceDetailResponse{
 		TraceID:         traceID,
+		StartMs:         minStartNs / 1e6,
 		TotalDurationMs: totalDur,
 		SpanCount:       len(spans),
 		ErrorCount:      errorCount,
@@ -522,7 +524,7 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 		start = end.Add(-maxLogSearchWindow)
 	}
 	params := url.Values{}
-	query := fmt.Sprintf(`{service_name=~".+"} |= %q`, traceID)
+	query := fmt.Sprintf(`{service_name=~".+", service_name!="praxis-tempo"} |= %q`, traceID)
 	params.Set("query", query)
 	params.Set("start", strconv.FormatInt(start.UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))

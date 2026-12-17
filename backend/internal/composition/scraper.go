@@ -42,6 +42,19 @@ func RunPrometheusScraperFromEnvironment() error {
 		return err
 	}
 	metricTargets := collector.MetricCredentialTargets()
+	hasSelf := false
+	for _, mt := range metricTargets {
+		if mt.TargetID == "monitoring" {
+			hasSelf = true
+			break
+		}
+	}
+	if !hasSelf {
+		metricTargets = append(metricTargets, targets.MetricCredentialTarget{
+			TargetID: "monitoring",
+			Audience: "praxis-monitoring",
+		})
+	}
 	if len(metricTargets) == 0 {
 		return errors.New("no prometheus metrics targets configured")
 	}
