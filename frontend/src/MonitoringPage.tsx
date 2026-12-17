@@ -631,9 +631,9 @@ function TraceEntrySurface({ host, overview }: { host: PraxisMonitoringHost; ove
     <form className="pm-expert-form" onSubmit={event => { event.preventDefault(); void openQuery("trace"); }}>
       <fieldset className="pm-query-fields" disabled={state.status === "loading"}>
       <label>{i18n.t("serviceLabel")}<Select value={service} onChange={(event) => { setService(event.target.value); setState({ status: "idle" }); }}>{services.map((value) => <SelectOption key={value} value={value}>{metricName(serviceLabels[value] ?? value, i18n)}</SelectOption>)}</Select></label>
-      <label>{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} placeholder="0123456789abcdef0123456789abcdef" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
+      <label>{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} aria-invalid={Boolean(traceID && !validTrace) || undefined} placeholder="0123456789abcdef0123456789abcdef" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
       <label>{i18n.t("startsAt")}<Input type="datetime-local" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setState({ status: "idle" }); }} /></label>
-      <label>{i18n.t("endsAt")}<Input type="datetime-local" value={endsAt} onChange={(event) => { setEndsAt(event.target.value); setState({ status: "idle" }); }} /></label>
+      <label>{i18n.t("endsAt")}<Input type="datetime-local" aria-invalid={invalidTime || undefined} value={endsAt} onChange={(event) => { setEndsAt(event.target.value); setState({ status: "idle" }); }} /></label>
       <div className="pm-form-wide pm-duration">
         {wording(i18n,"最近","Last","直近")}
         {[15, 60, 360].map(minutes => <Button type="button" key={minutes} variant="outline" onClick={() => recent(minutes)}>{formatDuration(minutes * 60, i18n)}</Button>)}

@@ -45820,7 +45820,7 @@ function kre({ host: e, overview: t }) {
         ] }),
         /* @__PURE__ */ C.jsxs("label", { children: [
           n.t("traceID"),
-          /* @__PURE__ */ C.jsx(yl, { value: s, maxLength: 32, autoComplete: "off", spellCheck: !1, placeholder: "0123456789abcdef0123456789abcdef", onChange: (M) => {
+          /* @__PURE__ */ C.jsx(yl, { value: s, maxLength: 32, autoComplete: "off", spellCheck: !1, "aria-invalid": !!(s && !w) || void 0, placeholder: "0123456789abcdef0123456789abcdef", onChange: (M) => {
             u(M.target.value.toLowerCase().trim()), x({ status: "idle" });
           } })
         ] }),
@@ -45832,7 +45832,7 @@ function kre({ host: e, overview: t }) {
         ] }),
         /* @__PURE__ */ C.jsxs("label", { children: [
           n.t("endsAt"),
-          /* @__PURE__ */ C.jsx(yl, { type: "datetime-local", value: g, onChange: (M) => {
+          /* @__PURE__ */ C.jsx(yl, { type: "datetime-local", "aria-invalid": T || void 0, value: g, onChange: (M) => {
             m(M.target.value), x({ status: "idle" });
           } })
         ] }),
