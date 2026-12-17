@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/domainry/praxis-monitoring/internal/observability"
 )
 
 const servicePort = "31951"
@@ -20,7 +22,7 @@ func Run(options Options) error {
 	}
 	defer runtime.Close()
 	server := &http.Server{
-		Addr: net.JoinHostPort(options.BindHost, servicePort), Handler: runtime.Handler,
+		Addr: net.JoinHostPort(options.BindHost, servicePort), Handler: observability.WrapHTTP("praxis-monitoring", runtime.Handler),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
