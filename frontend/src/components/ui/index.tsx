@@ -67,7 +67,7 @@ Button.displayName = "Button";
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className = "", ...props }, ref) => {
   if (props.type === "datetime-local") {
     const { id, value, name, min, max, required, disabled, onChange } = props;
-    return <praxis-date config={{
+    return <praxis-date aria-invalid={props["aria-invalid"] ? "true" : undefined} config={{
       mode: "datetime-local", id, name, required, disabled, label: props["aria-label"],
       value: value?.toString(), min: min?.toString(), max: max?.toString(),
       onPick(next: string) {
@@ -155,12 +155,12 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
 );
 Select.displayName = "Select";
 
-export function Dialog({ open, onOpenChange, title, description, children }: { open: boolean; onOpenChange(value: boolean): void; title: string; description: string; children: ReactNode }) {
+export function Dialog({ open, onOpenChange, title, description, closeLabel = "Close", children }: { open: boolean; onOpenChange(value: boolean): void; title: string; description: string; closeLabel?: string; children: ReactNode }) {
   return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="pm-overlay" />
       <DialogPrimitive.Content className="pm-dialog">
-        <div className="pm-dialog-header"><div><DialogPrimitive.Title>{title}</DialogPrimitive.Title><DialogPrimitive.Description>{description}</DialogPrimitive.Description></div><DialogPrimitive.Close asChild><Button variant="ghost" className="pm-icon-button" aria-label="Close"><X /></Button></DialogPrimitive.Close></div>
+        <div className="pm-dialog-header"><div><DialogPrimitive.Title>{title}</DialogPrimitive.Title><DialogPrimitive.Description>{description}</DialogPrimitive.Description></div><DialogPrimitive.Close asChild><Button variant="ghost" className="pm-icon-button" aria-label={closeLabel}><X /></Button></DialogPrimitive.Close></div>
         <div className="pm-dialog-content">{children}</div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

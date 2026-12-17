@@ -184,6 +184,7 @@
 .pm-form-wide { grid-column: 1 / -1; }
 .pm-input, .pm-textarea { width: 100%; border: 1px solid var(--pm-border-strong); border-radius: var(--praxis-control-radius, 8px); color: var(--pm-text); background: var(--pm-surface); box-shadow: 0 1px 2px rgba(23, 25, 28, .04); font: inherit; font-weight: 400; }
 .pm-input { min-height: 42px; padding: 0 14px; }
+.pm-input[aria-invalid="true"], .pm-textarea[aria-invalid="true"], praxis-date[aria-invalid="true"] { border-color: #b42318; box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14); border-radius: var(--praxis-control-radius, 8px); }
 .pm-textarea { min-height: 96px; resize: vertical; padding: 10px 14px; }
 .pm-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left; }
 .pm-select-trigger:disabled { opacity: .48; cursor: not-allowed; }
