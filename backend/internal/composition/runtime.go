@@ -138,6 +138,7 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 	clock := systemClock{}
 	operatorCapabilities := &operatorCapabilities{Repository: repository, Client: alertmanagerClient, randomIDs: randomIDs{}, systemClock: clock}
 	application := monitoringApplication{collector: collector, alerts: alertmanagerClient, pipeline: pipelineClient, expertLinks: expertLinks, aiDiagnosis: aiDiagnosisClient, operator: operatorCapabilities}
+	application.overviewCache = monitoringhandlers.NewCachedOverviewBuilder(application, 10*time.Second, 2048)
 	management, err := httpmonitoring.New(httpmonitoring.Dependencies{
 		Authenticator: identity.Authenticator(), Authorization: identity.Authorization(), Application: application,
 		Security: repository, Clock: clock, AllowedOrigins: options.ManagementOrigins, Development: options.Identity.Development,
@@ -251,12 +252,13 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 }
 
 type monitoringApplication struct {
-	collector   *targets.Collector
-	alerts      *alertmanagerbindings.Client
-	pipeline    *prometheuspipeline.Client
-	expertLinks *grafanalinks.Builder
-	aiDiagnosis *aidiagnosis.Client
-	operator    *operatorCapabilities
+	collector     *targets.Collector
+	alerts        *alertmanagerbindings.Client
+	pipeline      *prometheuspipeline.Client
+	expertLinks   *grafanalinks.Builder
+	aiDiagnosis   *aidiagnosis.Client
+	operator      *operatorCapabilities
+	overviewCache *monitoringhandlers.CachedOverviewBuilder
 }
 
 func (application monitoringApplication) History(ctx context.Context, tenantID, window string) (monitoringdomain.History, error) {
@@ -264,7 +266,15 @@ func (application monitoringApplication) History(ctx context.Context, tenantID, 
 }
 
 func (application monitoringApplication) Overview(ctx context.Context, tenantID string) (monitoringhandlers.Overview, error) {
-	overview, err := monitoringhandlers.BuildOverview(ctx, application, tenantID, application.operator.Now())
+	var (
+		overview monitoringhandlers.Overview
+		err      error
+	)
+	if application.overviewCache != nil {
+		overview, err = application.overviewCache.Build(ctx, tenantID, application.operator.Now())
+	} else {
+		overview, err = monitoringhandlers.BuildOverview(ctx, application, tenantID, application.operator.Now())
+	}
 	if err != nil {
 		return monitoringhandlers.Overview{}, err
 	}
