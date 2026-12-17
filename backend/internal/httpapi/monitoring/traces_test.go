@@ -17,7 +17,11 @@ func TestTracesCrossTenantIsolationForgedLabelsSecretScrubAndRoundTrip(t *testin
 	traceTenantB := "22222222222222222222222222222222"
 	traceUntagged := "33333333333333333333333333333333"
 
+	var tempoOrgHeaders []string
+	var lokiOrgHeaders []string
+
 	tempo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tempoOrgHeaders = append(tempoOrgHeaders, r.Header.Get("X-Scope-OrgID"))
 		switch r.URL.Path {
 		case "/api/traces/" + traceTenantA:
 			_, _ = w.Write([]byte(`{"batches":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"praxis-control"}},{"key":"praxis.tenant_id","value":{"stringValue":"tenant-a"}}]},"scopeSpans":[{"spans":[{"spanId":"aaaa1111aaaa1111","name":"POST /commands","kind":2,"startTimeUnixNano":"1797500000000000000","endTimeUnixNano":"1797500000500000000","status":{"code":2,"message":"db_timeout"},"attributes":[{"key":"request.id","value":{"stringValue":"req-shared-001"}},{"key":"http.response.status_code","value":{"stringValue":"500"}}]}]}]}]}`))
@@ -32,6 +36,7 @@ func TestTracesCrossTenantIsolationForgedLabelsSecretScrubAndRoundTrip(t *testin
 	defer tempo.Close()
 
 	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lokiOrgHeaders = append(lokiOrgHeaders, r.Header.Get("X-Scope-OrgID"))
 		resp := map[string]any{
 			"data": map[string]any{
 				"result": []map[string]any{
@@ -106,6 +111,14 @@ func TestTracesCrossTenantIsolationForgedLabelsSecretScrubAndRoundTrip(t *testin
 		if strings.Contains(logLine, forbidden) {
 			t.Fatalf("secret or cross-tenant data leaked into log: %s", forbidden)
 		}
+	}
+
+	// 6. Verify native multi-tenant X-Scope-OrgID header was sent on Tempo & Loki requests
+	if len(tempoOrgHeaders) == 0 || tempoOrgHeaders[len(tempoOrgHeaders)-1] != "tenant-a" {
+		t.Fatalf("expected X-Scope-OrgID=tenant-a on Tempo requests, got %v", tempoOrgHeaders)
+	}
+	if len(lokiOrgHeaders) == 0 || lokiOrgHeaders[len(lokiOrgHeaders)-1] != "tenant-a" {
+		t.Fatalf("expected X-Scope-OrgID=tenant-a on Loki requests, got %v", lokiOrgHeaders)
 	}
 }
 

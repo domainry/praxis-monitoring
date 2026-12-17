@@ -36,6 +36,21 @@ func isDevelopmentMode() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_DEVELOPMENT")), "true")
 }
 
+// useNativeMultitenancy controls whether X-Scope-OrgID is injected on outbound Tempo & Loki queries.
+// Enabled by default in enterprise/K8s mode (non-dev), or explicitly via PRAXIS_MONITORING_NATIVE_MULTITENANCY=true.
+func useNativeMultitenancy() bool {
+	if raw := strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_NATIVE_MULTITENANCY")); raw != "" {
+		return strings.EqualFold(raw, "true")
+	}
+	return !isDevelopmentMode()
+}
+
+func attachTenantScopeHeader(req *http.Request, tenantID string) {
+	if req != nil && useNativeMultitenancy() && validTenantIDRe.MatchString(tenantID) {
+		req.Header.Set("X-Scope-OrgID", tenantID)
+	}
+}
+
 func scrubLogLine(line string) string {
 	return secretScrubRe.ReplaceAllString(line, "[REDACTED]")
 }
@@ -201,6 +216,7 @@ func handleTracesSearch(ctx context.Context, tenantID string, rawQuery string) (
 	if err != nil {
 		return nil, http.StatusServiceUnavailable, "tempo_unavailable"
 	}
+	attachTenantScopeHeader(req, tenantID)
 	resp, err := telemetryHTTPClient.Do(req)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable, "tempo_unavailable"
@@ -315,6 +331,7 @@ func handleTracesDetail(ctx context.Context, tenantID string, rawQuery string) (
 	if err != nil {
 		return traceDetailResponse{}, http.StatusServiceUnavailable, "tempo_unavailable"
 	}
+	attachTenantScopeHeader(req, tenantID)
 	resp, err := telemetryHTTPClient.Do(req)
 	if err != nil {
 		return traceDetailResponse{}, http.StatusServiceUnavailable, "tempo_unavailable"
@@ -519,6 +536,7 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 	if err != nil {
 		return []traceLogEntry{}
 	}
+	attachTenantScopeHeader(req, tenantID)
 	resp, err := telemetryHTTPClient.Do(req)
 	if err != nil {
 		return []traceLogEntry{}
