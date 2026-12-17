@@ -1,0 +1,450 @@
+package monitoring
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var validTraceIDHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+type traceSummary struct {
+	TraceID       string `json:"trace_id"`
+	RootService   string `json:"root_service"`
+	RootOperation string `json:"root_operation"`
+	StartMs       int64  `json:"start_ms"`
+	DurationMs    int64  `json:"duration_ms"`
+}
+
+type traceSpanNode struct {
+	SpanID        string            `json:"span_id"`
+	ParentSpanID  string            `json:"parent_span_id,omitempty"`
+	Service       string            `json:"service"`
+	Operation     string            `json:"operation"`
+	Kind          string            `json:"kind,omitempty"`
+	StartOffsetMs float64           `json:"start_offset_ms"`
+	DurationMs    float64           `json:"duration_ms"`
+	Status        string            `json:"status"`
+	Attributes    map[string]string `json:"attributes,omitempty"`
+	Children      []*traceSpanNode  `json:"children,omitempty"`
+}
+
+type traceLogEntry struct {
+	TimestampMs int64  `json:"timestamp_ms"`
+	Service     string `json:"service"`
+	Level       string `json:"level,omitempty"`
+	Line        string `json:"line"`
+}
+
+type traceDetailResponse struct {
+	TraceID         string           `json:"trace_id"`
+	TotalDurationMs float64          `json:"total_duration_ms"`
+	SpanCount       int              `json:"span_count"`
+	ErrorCount      int              `json:"error_count"`
+	Roots           []*traceSpanNode `json:"roots"`
+	Logs            []traceLogEntry  `json:"logs"`
+}
+
+func tempoBaseURL() string {
+	if raw := strings.TrimRight(strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_TEMPO_URL")), "/"); raw != "" {
+		return raw
+	}
+	return "http://tempo:3200"
+}
+
+func lokiBaseURL() string {
+	if raw := strings.TrimRight(strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_LOKI_URL")), "/"); raw != "" {
+		return raw
+	}
+	return "http://loki:3100"
+}
+
+var telemetryHTTPClient = &http.Client{Timeout: 8 * time.Second}
+
+func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, int, string) {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil, http.StatusBadRequest, "invalid_request"
+	}
+	traceID := strings.ToLower(strings.TrimSpace(q.Get("trace_id")))
+	service := strings.TrimSpace(q.Get("service"))
+	limit := 20
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		if parsed, pErr := strconv.Atoi(rawLimit); pErr == nil && parsed > 0 && parsed <= 50 {
+			limit = parsed
+		}
+	}
+	if traceID != "" {
+		if !validTraceIDHex.MatchString(traceID) || traceID == strings.Repeat("0", 32) {
+			return nil, http.StatusBadRequest, "invalid_trace_id"
+		}
+		detail, status, code := handleTracesDetail(ctx, "trace_id="+traceID)
+		if status != http.StatusOK {
+			if status == http.StatusNotFound {
+				return map[string]any{"traces": []traceSummary{}}, http.StatusOK, ""
+			}
+			return nil, status, code
+		}
+		rootSvc, rootOp := "", ""
+		if len(detail.Roots) > 0 {
+			rootSvc = detail.Roots[0].Service
+			rootOp = detail.Roots[0].Operation
+		}
+		return map[string]any{"traces": []traceSummary{{
+			TraceID:       traceID,
+			RootService:   rootSvc,
+			RootOperation: rootOp,
+			StartMs:       time.Now().UnixMilli(),
+			DurationMs:    int64(detail.TotalDurationMs),
+		}}}, http.StatusOK, ""
+	}
+
+	params := url.Values{}
+	params.Set("limit", strconv.Itoa(limit))
+	if service != "" && service != "all" {
+		params.Set("tags", "service.name="+service)
+	}
+	if rawFrom := strings.TrimSpace(q.Get("from_ms")); rawFrom != "" {
+		if ms, pErr := strconv.ParseInt(rawFrom, 10, 64); pErr == nil && ms > 0 {
+			params.Set("start", strconv.FormatInt(ms/1000, 10))
+		}
+	}
+	if rawTo := strings.TrimSpace(q.Get("to_ms")); rawTo != "" {
+		if ms, pErr := strconv.ParseInt(rawTo, 10, 64); pErr == nil && ms > 0 {
+			params.Set("end", strconv.FormatInt(ms/1000, 10))
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tempoBaseURL()+"/api/search?"+params.Encode(), nil)
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "tempo_unavailable"
+	}
+	resp, err := telemetryHTTPClient.Do(req)
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "tempo_unavailable"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, http.StatusBadGateway, "tempo_query_failed"
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, http.StatusBadGateway, "tempo_query_failed"
+	}
+	var tempoResp struct {
+		Traces []struct {
+			TraceID           string `json:"traceID"`
+			RootServiceName   string `json:"rootServiceName"`
+			RootTraceName     string `json:"rootTraceName"`
+			StartTimeUnixNano string `json:"startTimeUnixNano"`
+			DurationMs        int64  `json:"durationMs"`
+		} `json:"traces"`
+	}
+	if err := json.Unmarshal(body, &tempoResp); err != nil {
+		return nil, http.StatusBadGateway, "tempo_response_invalid"
+	}
+	out := make([]traceSummary, 0, len(tempoResp.Traces))
+	for _, tr := range tempoResp.Traces {
+		startNs, _ := strconv.ParseInt(tr.StartTimeUnixNano, 10, 64)
+		out = append(out, traceSummary{
+			TraceID:       tr.TraceID,
+			RootService:   tr.RootServiceName,
+			RootOperation: tr.RootTraceName,
+			StartMs:       startNs / 1e6,
+			DurationMs:    tr.DurationMs,
+		})
+	}
+	return map[string]any{"traces": out}, http.StatusOK, ""
+}
+
+func decodeIDHex(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if _, err := hex.DecodeString(raw); err == nil && len(raw)%2 == 0 {
+		return strings.ToLower(raw)
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(raw); err == nil {
+		return hex.EncodeToString(decoded)
+	}
+	if decoded, err := base64.RawStdEncoding.DecodeString(raw); err == nil {
+		return hex.EncodeToString(decoded)
+	}
+	return raw
+}
+
+type otlpAnyValue struct {
+	StringValue *string  `json:"stringValue"`
+	IntValue    any      `json:"intValue"`
+	DoubleValue *float64 `json:"doubleValue"`
+	BoolValue   *bool    `json:"boolValue"`
+}
+
+func (v otlpAnyValue) String() string {
+	if v.StringValue != nil {
+		return *v.StringValue
+	}
+	if v.IntValue != nil {
+		return fmt.Sprint(v.IntValue)
+	}
+	if v.DoubleValue != nil {
+		return strconv.FormatFloat(*v.DoubleValue, 'f', -1, 64)
+	}
+	if v.BoolValue != nil {
+		return strconv.FormatBool(*v.BoolValue)
+	}
+	return ""
+}
+
+var safeSpanAttrAllowlist = map[string]bool{
+	"http.method": true, "http.request.method": true, "http.route": true,
+	"http.status_code": true, "http.response.status_code": true,
+	"url.path": true, "db.system": true, "db.operation": true,
+	"rpc.system": true, "rpc.service": true, "rpc.method": true,
+	"error.type": true, "otel.status_description": true,
+	"praxis.route_key": true, "praxis.provider": true,
+}
+
+func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailResponse, int, string) {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return traceDetailResponse{}, http.StatusBadRequest, "invalid_request"
+	}
+	traceID := strings.ToLower(strings.TrimSpace(q.Get("trace_id")))
+	if !validTraceIDHex.MatchString(traceID) || traceID == strings.Repeat("0", 32) {
+		return traceDetailResponse{}, http.StatusBadRequest, "invalid_trace_id"
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tempoBaseURL()+"/api/traces/"+traceID, nil)
+	if err != nil {
+		return traceDetailResponse{}, http.StatusServiceUnavailable, "tempo_unavailable"
+	}
+	resp, err := telemetryHTTPClient.Do(req)
+	if err != nil {
+		return traceDetailResponse{}, http.StatusServiceUnavailable, "tempo_unavailable"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return traceDetailResponse{}, http.StatusNotFound, "trace_not_found"
+	}
+	if resp.StatusCode != http.StatusOK {
+		return traceDetailResponse{}, http.StatusBadGateway, "tempo_query_failed"
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return traceDetailResponse{}, http.StatusBadGateway, "tempo_query_failed"
+	}
+
+	var rawTrace struct {
+		Batches []struct {
+			Resource struct {
+				Attributes []struct {
+					Key   string       `json:"key"`
+					Value otlpAnyValue `json:"value"`
+				} `json:"attributes"`
+			} `json:"resource"`
+			ScopeSpans []struct {
+				Spans []struct {
+					SpanID            string `json:"spanId"`
+					ParentSpanID      string `json:"parentSpanId"`
+					Name              string `json:"name"`
+					Kind              any    `json:"kind"`
+					StartTimeUnixNano string `json:"startTimeUnixNano"`
+					EndTimeUnixNano   string `json:"endTimeUnixNano"`
+					Status            struct {
+						Code    any    `json:"code"`
+						Message string `json:"message"`
+					} `json:"status"`
+					Attributes []struct {
+						Key   string       `json:"key"`
+						Value otlpAnyValue `json:"value"`
+					} `json:"attributes"`
+				} `json:"spans"`
+			} `json:"scopeSpans"`
+		} `json:"batches"`
+	}
+	if err := json.Unmarshal(body, &rawTrace); err != nil {
+		return traceDetailResponse{}, http.StatusBadGateway, "tempo_response_invalid"
+	}
+
+	type rawSpan struct {
+		node    *traceSpanNode
+		startNs int64
+		endNs   int64
+	}
+	var spans []rawSpan
+	var minStartNs, maxEndNs int64
+	errorCount := 0
+
+	for _, batch := range rawTrace.Batches {
+		svc := "unknown"
+		for _, attr := range batch.Resource.Attributes {
+			if attr.Key == "service.name" && attr.Value.String() != "" {
+				svc = attr.Value.String()
+				break
+			}
+		}
+		for _, ss := range batch.ScopeSpans {
+			for _, sp := range ss.Spans {
+				startNs, _ := strconv.ParseInt(sp.StartTimeUnixNano, 10, 64)
+				endNs, _ := strconv.ParseInt(sp.EndTimeUnixNano, 10, 64)
+				if startNs > 0 && (minStartNs == 0 || startNs < minStartNs) {
+					minStartNs = startNs
+				}
+				if endNs > maxEndNs {
+					maxEndNs = endNs
+				}
+				status := "ok"
+				codeStr := strings.ToUpper(fmt.Sprint(sp.Status.Code))
+				if codeStr == "2" || strings.Contains(codeStr, "ERROR") {
+					status = "error"
+					errorCount++
+				}
+				attrs := map[string]string{}
+				for _, a := range sp.Attributes {
+					if safeSpanAttrAllowlist[a.Key] {
+						if val := a.Value.String(); val != "" {
+							attrs[a.Key] = val
+						}
+					}
+					if (a.Key == "http.status_code" || a.Key == "http.response.status_code") && status == "ok" {
+						if code, _ := strconv.Atoi(a.Value.String()); code >= 500 {
+							status = "error"
+							errorCount++
+						}
+					}
+				}
+				if sp.Status.Message != "" {
+					attrs["status.message"] = sp.Status.Message
+				}
+				if len(attrs) == 0 {
+					attrs = nil
+				}
+				node := &traceSpanNode{
+					SpanID:       decodeIDHex(sp.SpanID),
+					ParentSpanID: decodeIDHex(sp.ParentSpanID),
+					Service:      svc,
+					Operation:    sp.Name,
+					Kind:         fmt.Sprint(sp.Kind),
+					Status:       status,
+					Attributes:   attrs,
+				}
+				spans = append(spans, rawSpan{node: node, startNs: startNs, endNs: endNs})
+			}
+		}
+	}
+
+	sort.Slice(spans, func(i, j int) bool { return spans[i].startNs < spans[j].startNs })
+	byID := make(map[string]*traceSpanNode, len(spans))
+	for _, s := range spans {
+		s.node.StartOffsetMs = float64(s.startNs-minStartNs) / 1e6
+		dur := float64(s.endNs-s.startNs) / 1e6
+		if dur < 0 {
+			dur = 0
+		}
+		s.node.DurationMs = dur
+		byID[s.node.SpanID] = s.node
+	}
+	roots := make([]*traceSpanNode, 0, 2)
+	for _, s := range spans {
+		parent := byID[s.node.ParentSpanID]
+		if parent != nil && parent != s.node {
+			parent.Children = append(parent.Children, s.node)
+		} else {
+			roots = append(roots, s.node)
+		}
+	}
+
+	totalDur := float64(maxEndNs-minStartNs) / 1e6
+	if totalDur < 0 {
+		totalDur = 0
+	}
+
+	// Best-effort correlated Loki logs query by trace_id
+	logs := fetchCorrelatedLogs(ctx, traceID, minStartNs, maxEndNs)
+
+	return traceDetailResponse{
+		TraceID:         traceID,
+		TotalDurationMs: totalDur,
+		SpanCount:       len(spans),
+		ErrorCount:      errorCount,
+		Roots:           roots,
+		Logs:            logs,
+	}, http.StatusOK, ""
+}
+
+func fetchCorrelatedLogs(ctx context.Context, traceID string, minStartNs, maxEndNs int64) []traceLogEntry {
+	now := time.Now()
+	start := now.Add(-1 * time.Hour)
+	end := now.Add(1 * time.Minute)
+	if minStartNs > 0 {
+		start = time.Unix(0, minStartNs).Add(-5 * time.Second)
+	}
+	if maxEndNs > 0 {
+		end = time.Unix(0, maxEndNs).Add(10 * time.Second)
+	}
+	params := url.Values{}
+	params.Set("query", fmt.Sprintf(`{service_name=~".+"} |= %q`, traceID))
+	params.Set("start", strconv.FormatInt(start.UnixNano(), 10))
+	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))
+	params.Set("limit", "100")
+	params.Set("direction", "forward")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lokiBaseURL()+"/loki/api/v1/query_range?"+params.Encode(), nil)
+	if err != nil {
+		return []traceLogEntry{}
+	}
+	resp, err := telemetryHTTPClient.Do(req)
+	if err != nil {
+		return []traceLogEntry{}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return []traceLogEntry{}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return []traceLogEntry{}
+	}
+	var lokiResp struct {
+		Data struct {
+			Result []struct {
+				Stream map[string]string `json:"stream"`
+				Values [][]string        `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &lokiResp); err != nil {
+		return []traceLogEntry{}
+	}
+	entries := make([]traceLogEntry, 0, 16)
+	for _, stream := range lokiResp.Data.Result {
+		svc := stream.Stream["service_name"]
+		for _, pair := range stream.Values {
+			if len(pair) < 2 {
+				continue
+			}
+			tsNs, _ := strconv.ParseInt(pair[0], 10, 64)
+			entries = append(entries, traceLogEntry{
+				TimestampMs: tsNs / 1e6,
+				Service:     svc,
+				Level:       stream.Stream["level"],
+				Line:        pair[1],
+			})
+		}
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].TimestampMs < entries[j].TimestampMs })
+	return entries
+}

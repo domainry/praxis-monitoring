@@ -71,6 +71,10 @@ func classifyRouteLabel(path string) string {
 		return "overview"
 	case httpmonitoring.ManagementBasePath + "/expert-links":
 		return "expert_links"
+	case httpmonitoring.ManagementBasePath + "/traces/search":
+		return "traces_search"
+	case httpmonitoring.ManagementBasePath + "/traces/detail":
+		return "traces_detail"
 	case httpmonitoring.ManagementBasePath + "/diagnosis-links":
 		return "diagnosis_links"
 	case httpmonitoring.ManagementBasePath + "/diagnosis/ai":

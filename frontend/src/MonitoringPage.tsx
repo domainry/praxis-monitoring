@@ -4,6 +4,7 @@ import { reading } from "./presenters";
 import { Distribution, Matrix, ObjectiveChart, DependencyChart, QueueChart, EventChart, Split, WindowChart, wording } from "./components/MonitoringCharts";
 import { TrendPanel, record, type Sample } from "./components/LiveTrend";
 import { DiagnosisAdvisory } from "./DiagnosisAdvisory";
+import { TraceTreeViewer } from "./TraceTreeViewer";
 import { Bell, Route, Activity, AlertTriangle, ArrowRight, CheckCircle2, CircleHelp, Database, ExternalLink, Gauge, MessageSquareText, RefreshCw, Server, ShieldCheck, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { MonitoringView, PraxisMonitoringHost } from "./contracts";
@@ -648,6 +649,7 @@ function TraceEntrySurface({ host, overview }: { host: PraxisMonitoringHost; ove
         <Button type="button" variant="outline" disabled={!canOpen} onClick={() => void openQuery("logs")}>{i18n.t(state.kind === "logs" ? "openingGrafana" : "logView")}<ExternalLink /></Button>
       </div>
     </form>
+    <TraceTreeViewer host={host} service={service} traceID={traceID} startsAt={startsAt} endsAt={endsAt} allowed={allowed} />
   </section>;
 }
 
