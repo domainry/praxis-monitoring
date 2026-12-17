@@ -36,7 +36,7 @@ func main() {
 		err = composition.Run(options)
 	}
 	if err != nil {
-		slog.Error("praxis-monitoring stopped", "code", "service_failed")
+		slog.Error("praxis-monitoring stopped", "code", "service_failed", "reason", err.Error())
 		os.Exit(1)
 	}
 }
