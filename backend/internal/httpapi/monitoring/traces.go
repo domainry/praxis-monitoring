@@ -523,9 +523,6 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 	}
 	params := url.Values{}
 	query := fmt.Sprintf(`{service_name=~".+"} |= %q`, traceID)
-	if !isDevelopmentMode() {
-		query += fmt.Sprintf(` |= %q`, tenantID)
-	}
 	params.Set("query", query)
 	params.Set("start", strconv.FormatInt(start.UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))
@@ -560,9 +557,11 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 	if err := json.Unmarshal(body, &lokiResp); err != nil {
 		return []traceLogEntry{}
 	}
+	devMode := isDevelopmentMode()
 	entries := make([]traceLogEntry, 0, 16)
 	for _, stream := range lokiResp.Data.Result {
-		if streamTenant := strings.TrimSpace(stream.Stream["tenant_id"]); streamTenant != "" && streamTenant != tenantID {
+		streamTenant := strings.TrimSpace(stream.Stream["tenant_id"])
+		if streamTenant != "" && streamTenant != tenantID {
 			continue
 		}
 		svc := stream.Stream["service_name"]
@@ -571,12 +570,8 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 				continue
 			}
 			line := pair[1]
-			// Defense-in-depth: skip JSON log lines explicitly tagged with another tenant_id
-			var parsed map[string]any
-			if json.Unmarshal([]byte(line), &parsed) == nil {
-				if lt, ok := parsed["tenant_id"].(string); ok && strings.TrimSpace(lt) != "" && strings.TrimSpace(lt) != tenantID {
-					continue
-				}
+			if !logLineAuthorizedForTenant(line, streamTenant, tenantID, traceID, devMode) {
+				continue
 			}
 			tsNs, _ := strconv.ParseInt(pair[0], 10, 64)
 			entries = append(entries, traceLogEntry{
@@ -592,4 +587,35 @@ func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, m
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].TimestampMs < entries[j].TimestampMs })
 	return entries
+}
+
+// logLineAuthorizedForTenant enforces strict exact-field matching for trace_id and tenant_id
+// (fail-closed in production when tenant_id is missing or only prefix-matches).
+func logLineAuthorizedForTenant(line, streamTenant, tenantID, traceID string, devMode bool) bool {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+		if !devMode {
+			return false
+		}
+		return strings.Contains(line, traceID)
+	}
+	lineTraceID, _ := parsed["trace_id"].(string)
+	if strings.TrimSpace(lineTraceID) != "" && !strings.EqualFold(strings.TrimSpace(lineTraceID), traceID) {
+		return false
+	}
+	if !devMode && !strings.EqualFold(strings.TrimSpace(lineTraceID), traceID) {
+		return false
+	}
+	lineTenant, _ := parsed["tenant_id"].(string)
+	effectiveTenant := strings.TrimSpace(lineTenant)
+	if effectiveTenant == "" {
+		effectiveTenant = strings.TrimSpace(streamTenant)
+	}
+	if effectiveTenant != "" && effectiveTenant != tenantID {
+		return false
+	}
+	if !devMode && effectiveTenant != tenantID {
+		return false
+	}
+	return true
 }

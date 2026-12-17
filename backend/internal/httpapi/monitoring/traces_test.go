@@ -126,3 +126,36 @@ func formatInt64(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestLogLineAuthorizedForTenant_StrictIsolation(t *testing.T) {
+	traceID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	// Prefix-similar tenant must NOT match (tenant-alpha vs tenant-alpha-2)
+	prefixLine := `{"tenant_id":"tenant-alpha-2","trace_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","level":"ERROR","event":"runtime.start.failed"}`
+	if logLineAuthorizedForTenant(prefixLine, "", "tenant-alpha", traceID, false) {
+		t.Fatal("prefix-similar tenant-alpha-2 must not be authorized for tenant-alpha")
+	}
+
+	// Missing tenant_id must fail closed in production mode
+	missingTenantLine := `{"trace_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","level":"ERROR","event":"runtime.start.failed"}`
+	if logLineAuthorizedForTenant(missingTenantLine, "", "tenant-alpha", traceID, false) {
+		t.Fatal("log line missing tenant_id must be rejected in production mode")
+	}
+
+	// Non-JSON raw text containing trace_id must fail closed in production mode
+	if logLineAuthorizedForTenant("raw text "+traceID+" tenant-alpha", "", "tenant-alpha", traceID, false) {
+		t.Fatal("non-JSON line must be rejected in production mode")
+	}
+
+	// Different trace_id must be rejected even if tenant matches
+	wrongTraceLine := `{"tenant_id":"tenant-alpha","trace_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","level":"ERROR"}`
+	if logLineAuthorizedForTenant(wrongTraceLine, "", "tenant-alpha", traceID, false) {
+		t.Fatal("mismatched trace_id must be rejected")
+	}
+
+	// Exact tenant_id and trace_id match is allowed
+	exactLine := `{"tenant_id":"tenant-alpha","trace_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","level":"ERROR","event":"runtime.start.failed"}`
+	if !logLineAuthorizedForTenant(exactLine, "", "tenant-alpha", traceID, false) {
+		t.Fatal("exact tenant_id + trace_id match should be authorized")
+	}
+}
