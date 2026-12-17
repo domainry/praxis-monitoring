@@ -5,8 +5,8 @@
   "version": "0.1.26",
   "shell_contract_version": "praxis-console-shell-v1",
   "frontend_entry": "/praxis/modules/praxis-monitoring/0.1.26/praxis-monitoring-module.v0.1.26.js",
-  "content_digest_sha256": "f189db04b815e61989e593a7d120c20c5fcdc655e92f4f396922c8719f72b83c",
-  "integrity": "sha256-8YnbBLgV5hmJ5ZOn0SDCDF/NxlXpL085aSLIcZ9yuDw=",
+  "content_digest_sha256": "3f18f251b708254f7c01d2843c7464f3bc3115f96aa7d51418586df92d8c266c",
+  "integrity": "sha256-PxjyUbcIJU98AdKEPHRk87wxFflqp9UUGFht+S2MJmw=",
   "routes": [
     {
       "path": "/monitoring/overview",
