@@ -90,6 +90,7 @@ export function TraceTreeViewer({
       const resp = await host.request({
         audience: monitoringAudience,
         path: `/api/monitoring-management/v1/traces/detail?trace_id=${encodeURIComponent(id)}`,
+        init: { method: "GET", headers: { Accept: "application/json" } },
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = (await resp.json()) as TraceDetail;
@@ -128,6 +129,7 @@ export function TraceTreeViewer({
       const resp = await host.request({
         audience: monitoringAudience,
         path: `/api/monitoring-management/v1/traces/search?${params.toString()}`,
+        init: { method: "GET", headers: { Accept: "application/json" } },
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = (await resp.json()) as { traces?: TraceSummary[] };

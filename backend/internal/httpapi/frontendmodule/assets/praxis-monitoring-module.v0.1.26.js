@@ -43019,7 +43019,8 @@ function Ane({
     try {
       const W = await e.request({
         audience: ri,
-        path: `/api/monitoring-management/v1/traces/detail?trace_id=${encodeURIComponent(j)}`
+        path: `/api/monitoring-management/v1/traces/detail?trace_id=${encodeURIComponent(j)}`,
+        init: { method: "GET", headers: { Accept: "application/json" } }
       });
       if (!W.ok) throw new Error(`HTTP ${W.status}`);
       const Y = await W.json();
@@ -43046,7 +43047,8 @@ function Ane({
         }
         const W = await e.request({
           audience: ri,
-          path: `/api/monitoring-management/v1/traces/search?${j.toString()}`
+          path: `/api/monitoring-management/v1/traces/search?${j.toString()}`,
+          init: { method: "GET", headers: { Accept: "application/json" } }
         });
         if (!W.ok) throw new Error(`HTTP ${W.status}`);
         const ie = (await W.json()).traces ?? [];
