@@ -484,10 +484,16 @@ function PipelineSurface({ overview, i18n }: { overview: Overview; i18n: ReturnT
 	const lastSuccessLabel = overview.pipeline.lastSuccessAt ? i18n.date(overview.pipeline.lastSuccessAt) : "—";
 	const noEvidence = overview.pipeline.availability !== "available" || overview.pipeline.stale || missing.length > 0 || overview.targetCount === 0;
 	return <section className="pm-evidence-section">
-    <div className="pm-pipeline-meta" role="status" style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginBottom: "12px", fontSize: "13px" }}>
-      <span><strong>Data source:</strong> {dataSource}</span>
-      <span><strong>Last success:</strong> {lastSuccessLabel}</span>
-      <span><strong>Missing:</strong> {missing.length > 0 ? missing.join(", ") : "none"}</span>
+    <div className="pm-pipeline-meta" role="status" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginBottom: "14px", fontSize: "12.5px" }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "4px 10px", borderRadius: "6px", background: "#f8fafc", border: "1px solid #e2e8f0", color: "#334155" }}>
+        <strong style={{ color: "#64748b", fontWeight: 600 }}>Data source</strong> {dataSource}
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "4px 10px", borderRadius: "6px", background: "#f8fafc", border: "1px solid #e2e8f0", color: "#334155" }}>
+        <strong style={{ color: "#64748b", fontWeight: 600 }}>Last success</strong> {lastSuccessLabel}
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "4px 10px", borderRadius: "6px", background: missing.length > 0 ? "#fef2f2" : "#f0fdf4", border: `1px solid ${missing.length > 0 ? "#fecaca" : "#bbf7d0"}`, color: missing.length > 0 ? "#b91c1c" : "#15803d" }}>
+        <strong style={{ fontWeight: 600 }}>Missing</strong> {missing.length > 0 ? missing.join(", ") : "none"}
+      </span>
     </div>
     {overview.pipeline.availability !== "available" && <p className="pm-pipeline-note" role="status">
       {overview.pipeline.availability === "not_configured" ? i18n.t("pipelineNotConfigured") : i18n.t("pipelineUnavailable")}
@@ -639,29 +645,39 @@ function TraceEntrySurface({ host, overview }: { host: PraxisMonitoringHost; ove
     setEndsAt(localDateTime(end));
     setState({ status: "idle" });
   }
+  const [searchSeq, setSearchSeq] = useState(0);
   return <section className="pm-expert-entry">
-    <div className="pm-expert-context"><SectionHeader icon={<ShieldCheck />} title={i18n.t("serverOwnedQuery")} description={i18n.t("serverOwnedQueryHelp")} /></div>
-    <form className="pm-expert-form" onSubmit={event => { event.preventDefault(); void openQuery("trace"); }}>
-      <fieldset className="pm-query-fields" disabled={state.status === "loading"}>
-      <label>{i18n.t("serviceLabel")}<Select value={service} onChange={(event) => { setService(event.target.value); setState({ status: "idle" }); }}>{services.map((value) => <SelectOption key={value} value={value}>{metricName(serviceLabels[value] ?? value, i18n)}</SelectOption>)}</Select></label>
-      <label>{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} aria-invalid={Boolean(traceID && !validTrace) || undefined} placeholder="0123456789abcdef0123456789abcdef" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
-      <label>{i18n.t("startsAt")}<Input type="datetime-local" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setState({ status: "idle" }); }} /></label>
-      <label>{i18n.t("endsAt")}<Input type="datetime-local" aria-invalid={invalidTime || undefined} value={endsAt} onChange={(event) => { setEndsAt(event.target.value); setState({ status: "idle" }); }} /></label>
-      <div className="pm-form-wide pm-duration">
-        {wording(i18n,"最近","Last","直近")}
-        {[15, 60, 360].map(minutes => <Button type="button" key={minutes} variant="outline" onClick={() => recent(minutes)}>{formatDuration(minutes * 60, i18n)}</Button>)}
+    <div className="pm-trace-toolbar">
+      <div className="pm-trace-toolbar-head">
+        <SectionHeader icon={<ShieldCheck />} title={i18n.t("serverOwnedQuery")} description={i18n.t("serverOwnedQueryHelp")} />
+        <div className="pm-expert-actions">
+          <Button type="button" variant="outline" disabled={!canOpen} onClick={() => void openQuery("trace")}>{i18n.t(state.kind === "trace" ? "openingGrafana" : "traceView")}<ExternalLink /></Button>
+          <Button type="button" variant="outline" disabled={!canOpen} onClick={() => void openQuery("logs")}>{i18n.t(state.kind === "logs" ? "openingGrafana" : "logView")}<ExternalLink /></Button>
+        </div>
       </div>
-      </fieldset>
-      {traceID && !validTrace && <p className="pm-form-error pm-form-wide">{i18n.t("invalidTrace")}</p>}
-      {invalidTime && <p className="pm-form-error pm-form-wide" role="alert">{i18n.t("invalidTime")}</p>}
-      {!allowed && <p className="pm-form-error pm-form-wide">{i18n.t("noAccess")}</p>}
-      {state.status === "error" && <p className="pm-form-error pm-form-wide">{failureMessage(state.error, i18n)}</p>}
-      <div className="pm-expert-actions pm-form-wide">
-        <Button type="submit" disabled={!canOpen}>{i18n.t(state.kind === "trace" ? "openingGrafana" : "traceView")}<ExternalLink /></Button>
-        <Button type="button" variant="outline" disabled={!canOpen} onClick={() => void openQuery("logs")}>{i18n.t(state.kind === "logs" ? "openingGrafana" : "logView")}<ExternalLink /></Button>
-      </div>
-    </form>
-    <TraceTreeViewer host={host} service={service} traceID={traceID} startsAt={startsAt} endsAt={endsAt} allowed={allowed} />
+      <form className="pm-expert-form" onSubmit={event => { event.preventDefault(); setSearchSeq((n) => n + 1); }}>
+        <fieldset className="pm-trace-filter-grid" disabled={state.status === "loading"}>
+          <label>{i18n.t("serviceLabel")}<Select value={service} onChange={(event) => { setService(event.target.value); setState({ status: "idle" }); }}>{services.map((value) => <SelectOption key={value} value={value}>{metricName(serviceLabels[value] ?? value, i18n)}</SelectOption>)}</Select></label>
+          <label>{i18n.t("traceID")}<Input value={traceID} maxLength={32} autoComplete="off" spellCheck={false} aria-invalid={Boolean(traceID && !validTrace) || undefined} placeholder="输入 32 位 Trace ID（留空检索最近链路）" onChange={(event) => { setTraceID(event.target.value.toLowerCase().trim()); setState({ status: "idle" }); }} /></label>
+          <label>{i18n.t("startsAt")}<Input type="datetime-local" value={startsAt} onChange={(event) => { setStartsAt(event.target.value); setState({ status: "idle" }); }} /></label>
+          <label>{i18n.t("endsAt")}<Input type="datetime-local" aria-invalid={invalidTime || undefined} value={endsAt} onChange={(event) => { setEndsAt(event.target.value); setState({ status: "idle" }); }} /></label>
+        </fieldset>
+        <div className="pm-trace-toolbar-foot">
+          <div className="pm-duration">
+            {wording(i18n,"最近","Last","直近")}
+            {[15, 60, 360].map(minutes => <Button type="button" key={minutes} variant="outline" onClick={() => recent(minutes)}>{formatDuration(minutes * 60, i18n)}</Button>)}
+          </div>
+          <Button type="submit" disabled={!allowed || Boolean(traceID && !validTrace) || invalidTime}>
+            <RefreshCw size={14} /> 检索最近链路
+          </Button>
+        </div>
+        {traceID && !validTrace && <p className="pm-form-error">{i18n.t("invalidTrace")}</p>}
+        {invalidTime && <p className="pm-form-error" role="alert">{i18n.t("invalidTime")}</p>}
+        {!allowed && <p className="pm-form-error">{i18n.t("noAccess")}</p>}
+        {state.status === "error" && <p className="pm-form-error">{failureMessage(state.error, i18n)}</p>}
+      </form>
+    </div>
+    <TraceTreeViewer host={host} service={service} traceID={traceID} startsAt={startsAt} endsAt={endsAt} allowed={allowed} triggerSeq={searchSeq} />
   </section>;
 }
 

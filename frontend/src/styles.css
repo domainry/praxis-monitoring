@@ -115,8 +115,8 @@
 .pm-purpose h2 { margin: 3px 0 4px; font-size: 20px; }
 .pm-purpose p { max-width: 720px; margin: 0; color: var(--pm-secondary); }
 .pm-purpose div > p:first-child { color: var(--pm-info); font-size: 12px; font-weight: 700; }
-.pm-pipeline-stages { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 12px; }
-.pm-pipeline-stage { min-width: 0; padding: 14px; border: 1px solid var(--pm-border); border-radius: 9px; background: var(--pm-subtle); }
+.pm-pipeline-stages { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr); align-items: stretch; gap: 10px; width: 100%; max-width: 100%; box-sizing: border-box; }
+.pm-pipeline-stage { min-width: 0; padding: 12px; border: 1px solid var(--pm-border); border-radius: 9px; background: var(--pm-subtle); box-sizing: border-box; }
 .pm-pipeline-stage h3 { margin: 0 0 10px; color: var(--pm-secondary); font-size: 12px; font-weight: 700; letter-spacing: .06em; }
 .pm-pipeline-stage > div { display: grid; gap: 8px; }
 .pm-pipeline-stage article { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 72px; padding: 10px; border: 1px solid var(--pm-border); border-radius: 7px; background: var(--pm-surface); }
@@ -125,13 +125,16 @@
 .pm-pipeline-stage article > div { display: grid; min-width: 0; }
 .pm-pipeline-stage strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: normal; }
 .pm-pipeline-stage small, .pm-pipeline-stage time { overflow: hidden; color: var(--pm-muted); font-size: 12px; text-overflow: ellipsis; white-space: normal; }
-.pm-pipeline-arrow { align-self: center; width: 18px; color: var(--pm-border-strong); }
-.pm-pipeline-note { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--pm-action); color: var(--pm-secondary); background: #f4f7fc; font-size: 12px; }
-.pm-expert-entry { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 0; overflow: hidden; border: 1px solid var(--pm-border); border-radius: 10px; background: var(--pm-surface); }
-.pm-expert-context { padding: 24px; border-right: 1px solid var(--pm-border); background: var(--pm-subtle); }
-.pm-expert-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 24px; }
-.pm-expert-form label { display: grid; gap: 5px; color: var(--pm-secondary); font-size: 12px; font-weight: 600; }
-.pm-expert-actions { @apply flex flex-wrap items-center justify-end gap-[8px]; padding-top: 6px; }
+.pm-pipeline-arrow { align-self: center; width: 16px; color: var(--pm-border-strong); }
+.pm-pipeline-note { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--pm-action); color: var(--pm-secondary); background: #f4f7fc; font-size: 12px; border-radius: 0 6px 6px 0; }
+.pm-expert-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; }
+.pm-trace-toolbar { border: 1px solid var(--pm-border); border-radius: 10px; background: var(--pm-surface); overflow: hidden; }
+.pm-trace-toolbar-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--pm-border); background: var(--pm-subtle); }
+.pm-expert-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 16px; }
+.pm-trace-filter-grid { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 1.4fr) minmax(170px, 1fr) minmax(170px, 1fr); gap: 12px; border: 0; margin: 0; padding: 0; }
+.pm-expert-form label { display: grid; gap: 5px; color: var(--pm-secondary); font-size: 12px; font-weight: 600; min-width: 0; }
+.pm-trace-toolbar-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
+.pm-expert-actions { @apply flex flex-wrap items-center gap-[8px]; }
 .pm-module-state { @apply flex min-h-[260px] items-center justify-center gap-[10px]; color: var(--pm-secondary); }
 .pm-module-state.is-error { color: var(--pm-danger); }
 

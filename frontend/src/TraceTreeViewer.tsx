@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw, AlertTriangle, FileText, GitBranch } from "lucide-react";
+import { ChevronDown, ChevronRight, AlertTriangle, FileText, GitBranch, Copy, Check } from "lucide-react";
 import { monitoringAudience, type PraxisMonitoringHost } from "./contracts";
 import { Button } from "./components/ui";
 
@@ -49,11 +49,50 @@ function collectAllSpanIds(nodes: TraceSpanNode[], out: Set<string>) {
   }
 }
 
+function collectServiceCounts(nodes: TraceSpanNode[], counts: Map<string, number>) {
+  for (const n of nodes) {
+    counts.set(n.service, (counts.get(n.service) ?? 0) + 1);
+    if (n.children && n.children.length > 0) {
+      collectServiceCounts(n.children, counts);
+    }
+  }
+}
+
+function countSubtreeSpans(node: TraceSpanNode): number {
+  let total = 0;
+  for (const child of node.children ?? []) {
+    total += 1 + countSubtreeSpans(child);
+  }
+  return total;
+}
+
 const servicePalette = ["#2563eb", "#0891b2", "#7c3aed", "#059669", "#d97706", "#db2777"];
 function serviceColor(name: string): string {
   let hash = 0;
   for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   return servicePalette[hash % servicePalette.length]!;
+}
+
+function parseStructuredLog(raw: string): { level?: string; msg: string; errorCode?: string; extras: Array<[string, string]> } {
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      const level = typeof obj.level === "string" ? obj.level.toUpperCase() : undefined;
+      const msg = typeof obj.msg === "string" ? obj.msg : (typeof obj.message === "string" ? obj.message : "");
+      const errorCode = typeof obj.error_code === "string" && obj.error_code ? obj.error_code : undefined;
+      const skip = new Set(["level", "msg", "message", "error_code", "service", "timestamp", "trace_id"]);
+      const extras: Array<[string, string]> = [];
+      for (const [k, v] of Object.entries(obj)) {
+        if (!skip.has(k) && v !== "" && v !== null && v !== undefined) {
+          extras.push([k, String(v)]);
+        }
+      }
+      return { level, msg: msg || raw, errorCode, extras };
+    }
+  } catch {
+    // Plain text fallback
+  }
+  return { msg: raw, extras: [] };
 }
 
 export function TraceTreeViewer({
@@ -63,6 +102,7 @@ export function TraceTreeViewer({
   startsAt,
   endsAt,
   allowed,
+  triggerSeq = 0,
 }: {
   host: PraxisMonitoringHost;
   service: string;
@@ -70,6 +110,7 @@ export function TraceTreeViewer({
   startsAt: string;
   endsAt: string;
   allowed: boolean;
+  triggerSeq?: number;
 }) {
   const [traces, setTraces] = useState<TraceSummary[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -80,6 +121,7 @@ export function TraceTreeViewer({
   const [detailError, setDetailError] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [inspectedSpan, setInspectedSpan] = useState<string>("");
+  const [copiedId, setCopiedId] = useState(false);
 
   const loadDetail = useCallback(async (id: string) => {
     setSelectedId(id);
@@ -135,8 +177,12 @@ export function TraceTreeViewer({
       const data = (await resp.json()) as { traces?: TraceSummary[] };
       const list = data.traces ?? [];
       setTraces(list);
-      if (list.length > 0 && (!selectedId || !list.some((item) => item.trace_id === selectedId))) {
-        void loadDetail(list[0]!.trace_id);
+      if (list.length > 0) {
+        const nextId = list.some((item) => item.trace_id === selectedId) ? selectedId : list[0]!.trace_id;
+        void loadDetail(nextId);
+      } else {
+        setDetail(null);
+        setSelectedId("");
       }
     } catch {
       setListError("无法从 Tempo 检索链路列表，请检查观测管线状态。");
@@ -147,9 +193,9 @@ export function TraceTreeViewer({
 
   useEffect(() => {
     if (allowed) void searchTraces();
-    // Initial load only
+    // Trigger on initial mount and whenever parent filter form submits
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed]);
+  }, [allowed, triggerSeq]);
 
   if (!allowed) return null;
 
@@ -171,6 +217,13 @@ export function TraceTreeViewer({
 
   const collapseAll = () => setExpanded(new Set());
 
+  const copyTraceId = () => {
+    if (!detail) return;
+    void navigator.clipboard?.writeText(detail.trace_id);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 1500);
+  };
+
   const totalMs = Math.max(detail?.total_duration_ms ?? 1, 0.001);
 
   const renderSpanNode = (node: TraceSpanNode, depth: number) => {
@@ -178,7 +231,7 @@ export function TraceTreeViewer({
     const isExpanded = expanded.has(node.span_id);
     const isInspected = inspectedSpan === node.span_id;
     const leftPct = Math.min(100, Math.max(0, (node.start_offset_ms / totalMs) * 100));
-    const widthPct = Math.min(100 - leftPct, Math.max(1.2, (node.duration_ms / totalMs) * 100));
+    const widthPct = Math.min(100 - leftPct, Math.max(1.5, (node.duration_ms / totalMs) * 100));
     const isErr = node.status === "error";
     const barColor = isErr ? "#dc2626" : serviceColor(node.service);
 
@@ -187,80 +240,115 @@ export function TraceTreeViewer({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(180px, 1.3fr) minmax(110px, 1fr) 72px",
+            gridTemplateColumns: "minmax(260px, 1.65fr) minmax(160px, 1fr) 76px",
             alignItems: "center",
-            gap: "10px",
-            padding: "7px 10px",
-            background: isInspected ? "#eff6ff" : isErr ? "#fef2f2" : "transparent",
+            gap: "12px",
+            padding: "8px 14px",
+            background: isInspected ? "#eff6ff" : isErr ? "#fef2f2" : "#fff",
             cursor: "pointer",
             fontSize: "13px",
+            transition: "background 120ms ease",
           }}
           onClick={() => setInspectedSpan(isInspected ? "" : node.span_id)}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingLeft: `${depth * 18}px`, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", paddingLeft: `${depth * 20}px`, minWidth: 0 }}>
             {hasChildren ? (
               <button
                 type="button"
                 aria-label={isExpanded ? "折叠子调用" : "展开子调用"}
                 onClick={(e) => { e.stopPropagation(); toggleNode(node.span_id); }}
-                style={{ border: 0, background: "transparent", padding: "2px", cursor: "pointer", display: "inline-flex", color: "#475569" }}
+                style={{ border: 0, background: "transparent", padding: "2px", cursor: "pointer", display: "inline-flex", color: "#475569", flexShrink: 0 }}
               >
                 {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               </button>
             ) : (
-              <span style={{ width: "19px", display: "inline-block" }} />
+              <span style={{ width: "19px", height: "16px", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                {depth > 0 && <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: `${barColor}66` }} />}
+              </span>
             )}
             <span
               style={{
                 fontSize: "11px",
                 fontWeight: 600,
-                padding: "1px 6px",
+                padding: "2px 6px",
                 borderRadius: "4px",
-                background: `${barColor}18`,
+                background: `${barColor}15`,
                 color: barColor,
                 whiteSpace: "nowrap",
+                flexShrink: 0,
               }}
             >
               {node.service}
             </span>
-            <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={node.operation}>
+            <span
+              style={{ fontWeight: 500, color: isErr ? "#991b1b" : "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+              title={node.operation}
+            >
               {node.operation}
             </span>
-            {isErr && <AlertTriangle size={14} color="#dc2626" aria-label="错误" />}
+            {hasChildren && (
+              <span style={{ fontSize: "10.5px", fontWeight: 600, padding: "0 5px", borderRadius: "999px", background: "#f1f5f9", color: "#64748b", flexShrink: 0 }}>
+                {countSubtreeSpans(node)}
+              </span>
+            )}
+            {isErr && <AlertTriangle size={14} color="#dc2626" style={{ flexShrink: 0 }} aria-label="错误" />}
           </div>
-          <div style={{ position: "relative", height: "14px", background: "#f1f5f9", borderRadius: "4px", overflow: "hidden" }}>
+
+          <div style={{ position: "relative", height: "18px", background: "#f8fafc", borderRadius: "4px", overflow: "hidden", border: "1px solid #f1f5f9" }}>
+            {[25, 50, 75].map((pct) => (
+              <span key={pct} style={{ position: "absolute", left: `${pct}%`, top: 0, bottom: 0, width: "1px", background: "#e2e8f0" }} />
+            ))}
             <div
               style={{
                 position: "absolute",
                 left: `${leftPct}%`,
                 width: `${widthPct}%`,
-                top: "2px",
-                bottom: "2px",
+                top: "3px",
+                bottom: "3px",
                 background: barColor,
                 borderRadius: "3px",
               }}
               title={`+${node.start_offset_ms.toFixed(1)}ms · 耗时 ${node.duration_ms.toFixed(2)}ms`}
             />
           </div>
-          <div style={{ textAlign: "right", fontFamily: "monospace", fontSize: "12px", color: isErr ? "#dc2626" : "#334155" }}>
+
+          <div style={{ textAlign: "right", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "12px", fontWeight: isErr ? 600 : 500, color: isErr ? "#dc2626" : "#334155" }}>
             {node.duration_ms.toFixed(1)} ms
           </div>
         </div>
+
         {isInspected && (
-          <div style={{ padding: "8px 14px 10px", marginLeft: `${depth * 18 + 26}px`, background: "#f8fafc", borderLeft: `3px solid ${barColor}`, fontSize: "12px" }}>
-            <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", color: "#475569", marginBottom: "6px" }}>
-              <span>Span ID: <code>{node.span_id}</code></span>
-              {node.parent_span_id && <span>Parent: <code>{node.parent_span_id}</code></span>}
-              <span>起始偏移: +{node.start_offset_ms.toFixed(2)}ms</span>
+          <div style={{ padding: "10px 14px 12px", margin: "0 14px 8px", marginLeft: `${depth * 20 + 34}px`, background: "#f8fafc", border: "1px solid #e2e8f0", borderLeft: `3px solid ${barColor}`, borderRadius: "6px", fontSize: "12px" }}>
+            <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", color: "#475569", marginBottom: "8px" }}>
+              <span>Span ID: <code style={{ color: "#0f172a" }}>{node.span_id}</code></span>
+              {node.parent_span_id && <span>Parent: <code style={{ color: "#0f172a" }}>{node.parent_span_id}</code></span>}
+              <span>起始偏移: <strong>+{node.start_offset_ms.toFixed(2)} ms</strong></span>
               <span>状态: <strong style={{ color: isErr ? "#dc2626" : "#047857" }}>{node.status}</strong></span>
             </div>
             {node.attributes && Object.keys(node.attributes).length > 0 ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                {Object.entries(node.attributes).map(([k, v]) => (
-                  <code key={k} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "2px 6px" }}>
-                    {k}={v}
-                  </code>
-                ))}
+                {Object.entries(node.attributes).map(([k, v]) => {
+                  const isErrAttr = k === "status.message" || (k.includes("status_code") && Number(v) >= 500);
+                  return (
+                    <span
+                      key={k}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        background: isErrAttr ? "#fef2f2" : "#fff",
+                        border: `1px solid ${isErrAttr ? "#fecaca" : "#e2e8f0"}`,
+                        borderRadius: "4px",
+                        padding: "2px 8px",
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                        fontSize: "11.5px",
+                      }}
+                    >
+                      <span style={{ color: "#64748b" }}>{k}</span>
+                      <span style={{ color: isErrAttr ? "#b91c1c" : "#0f172a", fontWeight: 600 }}>{v}</span>
+                    </span>
+                  );
+                })}
               </div>
             ) : (
               <span style={{ color: "#94a3b8" }}>无额外安全属性标签</span>
@@ -273,33 +361,29 @@ export function TraceTreeViewer({
   };
 
   return (
-    <section style={{ gridColumn: "1 / -1", width: "100%", marginTop: "20px", display: "grid", gap: "16px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <GitBranch size={17} />
-          <h3 style={{ margin: 0, fontSize: "15px" }}>站内树形调用链与关联日志（Tempo + Loki）</h3>
-        </div>
-        <Button type="button" variant="outline" disabled={loadingList} onClick={() => void searchTraces()}>
-          <RefreshCw size={14} /> {loadingList ? "检索中…" : "检索最近链路"}
-        </Button>
-      </div>
-
+    <section style={{ width: "100%", display: "grid", gap: "12px" }}>
       {listError && <p className="pm-form-error" role="alert">{listError}</p>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(250px, 0.85fr) minmax(0, 2fr)", gap: "16px", alignItems: "start", width: "100%" }}>
-        {/* Left: Trace List */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(230px, 280px) minmax(0, 1fr)", gap: "14px", alignItems: "start", width: "100%" }}>
+        {/* Left: Compact Trace List */}
         <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff", overflow: "hidden" }}>
-          <div style={{ padding: "10px 12px", borderBottom: "1px solid #e2e8f0", fontWeight: 600, fontSize: "13px", background: "#f8fafc" }}>
-            最近链路（{traces.length} 条）
+          <div style={{ padding: "10px 14px", borderBottom: "1px solid #e2e8f0", fontWeight: 600, fontSize: "13px", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <GitBranch size={14} color="#475569" /> 最近链路
+            </span>
+            <span style={{ fontSize: "11.5px", fontWeight: 500, padding: "1px 7px", borderRadius: "999px", background: "#e2e8f0", color: "#334155" }}>
+              {traces.length}
+            </span>
           </div>
-          <div style={{ maxHeight: "520px", overflowY: "auto" }}>
+          <div style={{ maxHeight: "560px", overflowY: "auto" }}>
             {traces.length === 0 ? (
-              <div style={{ padding: "20px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
-                {loadingList ? "正在加载链路…" : "当前时间范围内暂无链路记录"}
+              <div style={{ padding: "28px 16px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
+                {loadingList ? "正在检索链路…" : "当前时间范围内暂无链路记录"}
               </div>
             ) : (
               traces.map((tr) => {
                 const active = tr.trace_id === selectedId;
+                const slow = tr.duration_ms > 250;
                 return (
                   <button
                     key={tr.trace_id}
@@ -309,25 +393,37 @@ export function TraceTreeViewer({
                       width: "100%",
                       textAlign: "left",
                       border: 0,
+                      borderLeft: active ? "3px solid #2563eb" : "3px solid transparent",
                       borderBottom: "1px solid #f1f5f9",
                       padding: "10px 12px",
                       background: active ? "#eff6ff" : "#fff",
                       cursor: "pointer",
                       display: "grid",
-                      gap: "4px",
+                      gap: "5px",
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
                       <strong style={{ fontSize: "13px", color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {tr.root_operation || tr.trace_id}
                       </strong>
-                      <span style={{ fontSize: "12px", fontFamily: "monospace", color: tr.duration_ms > 250 ? "#b45309" : "#475569", whiteSpace: "nowrap" }}>
+                      <span
+                        style={{
+                          fontSize: "11.5px",
+                          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                          fontWeight: 600,
+                          padding: "1px 6px",
+                          borderRadius: "4px",
+                          background: slow ? "#fef3c7" : "#f1f5f9",
+                          color: slow ? "#b45309" : "#475569",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         {tr.duration_ms} ms
                       </span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#64748b" }}>
-                      <span>{tr.root_service || "unknown"}</span>
-                      <code>{tr.trace_id.slice(0, 12)}…</code>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11.5px", color: "#64748b" }}>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tr.root_service || "unknown"}</span>
+                      <code style={{ fontSize: "11px", color: "#94a3b8" }}>{tr.trace_id.slice(0, 10)}…</code>
                     </div>
                   </button>
                 );
@@ -336,14 +432,32 @@ export function TraceTreeViewer({
           </div>
         </div>
 
-        {/* Right: Tree-Expandable Span Waterfall + Correlated Logs */}
+        {/* Right: Tree-Expandable Span Waterfall + Parsed Correlated Logs */}
         <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff", overflow: "hidden", minWidth: 0 }}>
-          <div style={{ padding: "10px 12px", borderBottom: "1px solid #e2e8f0", background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-            <div style={{ fontSize: "13px" }}>
+          <div style={{ padding: "10px 14px", borderBottom: "1px solid #e2e8f0", background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", fontSize: "13px" }}>
               {detail ? (
                 <>
-                  <strong>Trace</strong> <code>{detail.trace_id}</code> · 总耗时 <strong>{detail.total_duration_ms.toFixed(1)} ms</strong> · {detail.span_count} Spans
-                  {detail.error_count > 0 && <span style={{ color: "#dc2626", marginLeft: "8px", fontWeight: 600 }}>异常 {detail.error_count}</span>}
+                  <strong>Trace</strong>
+                  <code style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "1px 6px", fontSize: "12px" }}>{detail.trace_id}</code>
+                  <button
+                    type="button"
+                    onClick={copyTraceId}
+                    title="复制 Trace ID"
+                    style={{ border: 0, background: "transparent", cursor: "pointer", padding: "2px", display: "inline-flex", color: "#64748b" }}
+                  >
+                    {copiedId ? <Check size={14} color="#059669" /> : <Copy size={14} />}
+                  </button>
+                  <span style={{ color: "#cbd5e1" }}>|</span>
+                  <span>总耗时 <strong>{detail.total_duration_ms.toFixed(1)} ms</strong></span>
+                  <span style={{ padding: "1px 7px", borderRadius: "999px", background: "#e2e8f0", color: "#334155", fontSize: "11.5px", fontWeight: 600 }}>
+                    {detail.span_count} Spans
+                  </span>
+                  {detail.error_count > 0 && (
+                    <span style={{ padding: "1px 7px", borderRadius: "999px", background: "#fee2e2", color: "#b91c1c", fontSize: "11.5px", fontWeight: 600 }}>
+                      异常 {detail.error_count}
+                    </span>
+                  )}
                 </>
               ) : (
                 <strong>树形调用链详情</strong>
@@ -358,27 +472,127 @@ export function TraceTreeViewer({
           </div>
 
           {detailError && <p className="pm-form-error" style={{ margin: "12px" }} role="alert">{detailError}</p>}
-          {loadingDetail && <div style={{ padding: "20px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>正在构建树形调用链与关联日志…</div>}
+          {loadingDetail && <div style={{ padding: "28px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>正在构建树形调用链与关联日志…</div>}
           {!loadingDetail && detail && (
             <>
-              <div style={{ maxHeight: "360px", overflowY: "auto" }}>
+              {/* Grafana Tempo-style Service Breakdown Strip */}
+              {(() => {
+                const svcCounts = new Map<string, number>();
+                collectServiceCounts(detail.roots ?? [], svcCounts);
+                return (
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", padding: "8px 14px", borderBottom: "1px solid #f1f5f9", background: "#fff" }}>
+                    <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: 600 }}>涉及服务</span>
+                    {Array.from(svcCounts.entries()).map(([svcName, count]) => {
+                      const c = serviceColor(svcName);
+                      return (
+                        <span key={svcName} style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "2px 8px", borderRadius: "999px", background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "11.5px", color: "#0f172a" }}>
+                          <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: c }} />
+                          <span>{svcName}</span>
+                          <strong style={{ color: "#64748b" }}>{count}</strong>
+                        </span>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Waterfall Timeline Ruler */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(260px, 1.65fr) minmax(160px, 1fr) 76px",
+                  gap: "12px",
+                  padding: "6px 14px",
+                  borderBottom: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  fontSize: "11px",
+                  color: "#64748b",
+                  fontWeight: 600,
+                }}
+              >
+                <span>Service &amp; Operation（点击行查看属性）</span>
+                <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                  <span>0 ms</span>
+                  <span>{(totalMs * 0.25).toFixed(0)} ms</span>
+                  <span>{(totalMs * 0.5).toFixed(0)} ms</span>
+                  <span>{(totalMs * 0.75).toFixed(0)} ms</span>
+                  <span>{totalMs.toFixed(0)} ms</span>
+                </div>
+                <span style={{ textAlign: "right" }}>耗时</span>
+              </div>
+
+              <div style={{ maxHeight: "380px", overflowY: "auto" }}>
                 {(detail.roots ?? []).map((root) => renderSpanNode(root, 0))}
               </div>
-              <div style={{ borderTop: "1px solid #e2e8f0", padding: "10px 12px", background: "#fafafa" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 600, fontSize: "13px", marginBottom: "8px" }}>
-                  <FileText size={14} /> 关联日志（Loki · {detail.logs?.length ?? 0} 条）
+
+              {/* Parsed Correlated Loki Logs */}
+              <div style={{ borderTop: "1px solid #e2e8f0", padding: "12px 14px", background: "#f8fafc" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 600, fontSize: "13px", color: "#0f172a" }}>
+                    <FileText size={14} color="#475569" /> 关联日志（Loki · {detail.logs?.length ?? 0} 条）
+                  </span>
                 </div>
                 {!detail.logs || detail.logs.length === 0 ? (
-                  <div style={{ fontSize: "12px", color: "#94a3b8" }}>该 Trace 暂无匹配 `trace_id` 的 Loki 日志记录。</div>
+                  <div style={{ fontSize: "12px", color: "#94a3b8", padding: "8px 0" }}>该 Trace 暂无匹配 `trace_id` 的 Loki 日志记录。</div>
                 ) : (
-                  <div style={{ maxHeight: "180px", overflowY: "auto", display: "grid", gap: "4px", fontFamily: "monospace", fontSize: "11.5px" }}>
-                    {detail.logs.map((log, idx) => (
-                      <div key={idx} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: "4px", padding: "4px 8px", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
-                        <span style={{ color: "#64748b", marginRight: "8px" }}>{new Date(log.timestamp_ms).toLocaleTimeString()}</span>
-                        <span style={{ color: serviceColor(log.service), fontWeight: 600, marginRight: "8px" }}>[{log.service}]</span>
-                        <span>{log.line}</span>
-                      </div>
-                    ))}
+                  <div style={{ maxHeight: "200px", overflowY: "auto", display: "grid", gap: "6px" }}>
+                    {detail.logs.map((log, idx) => {
+                      const parsed = parseStructuredLog(log.line);
+                      const lvl = (parsed.level || log.level || "INFO").toUpperCase();
+                      const isErrLog = lvl === "ERROR" || lvl === "FATAL";
+                      const isWarnLog = lvl === "WARN" || lvl === "WARNING";
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            background: "#fff",
+                            border: `1px solid ${isErrLog ? "#fecaca" : "#e2e8f0"}`,
+                            borderLeft: `3px solid ${isErrLog ? "#dc2626" : isWarnLog ? "#d97706" : "#2563eb"}`,
+                            borderRadius: "6px",
+                            padding: "8px 10px",
+                            display: "grid",
+                            gap: "4px",
+                            fontSize: "12px",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "11px", color: "#64748b" }}>
+                              {new Date(log.timestamp_ms).toLocaleTimeString()}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: "10.5px",
+                                fontWeight: 700,
+                                padding: "1px 6px",
+                                borderRadius: "4px",
+                                background: isErrLog ? "#fee2e2" : isWarnLog ? "#fef3c7" : "#dbeafe",
+                                color: isErrLog ? "#b91c1c" : isWarnLog ? "#b45309" : "#1d4ed8",
+                              }}
+                            >
+                              {lvl}
+                            </span>
+                            <span style={{ fontSize: "11px", fontWeight: 600, color: serviceColor(log.service) }}>
+                              {log.service}
+                            </span>
+                            {parsed.errorCode && (
+                              <code style={{ fontSize: "11px", padding: "1px 5px", borderRadius: "4px", background: "#fef2f2", color: "#b91c1c" }}>
+                                {parsed.errorCode}
+                              </code>
+                            )}
+                          </div>
+                          <div style={{ color: "#0f172a", lineHeight: 1.45, wordBreak: "break-word" }}>{parsed.msg}</div>
+                          {parsed.extras.length > 0 && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "2px" }}>
+                              {parsed.extras.map(([k, v]) => (
+                                <span key={k} style={{ fontSize: "11px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "#475569", background: "#f1f5f9", padding: "1px 6px", borderRadius: "4px" }}>
+                                  {k}={v}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
