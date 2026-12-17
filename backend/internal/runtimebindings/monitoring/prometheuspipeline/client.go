@@ -180,7 +180,16 @@ func (client *Client) Read(ctx context.Context, tenantID string, now time.Time) 
 		return domain.PipelineSnapshot{}, err
 	}
 	defer clear(payload)
-	return parseResponse(payload, configured.jobs, client.freshness, now.UTC())
+	snapshot, parseErr := parseResponse(payload, configured.jobs, client.freshness, now.UTC())
+	if parseErr != nil {
+		return domain.PipelineSnapshot{}, parseErr
+	}
+	lastSuccess := now.UTC()
+	if prev := client.lastSuccessAtMS.Load(); prev > 0 && time.UnixMilli(prev).UTC().After(lastSuccess) {
+		lastSuccess = time.UnixMilli(prev).UTC()
+	}
+	snapshot.RefreshFreshnessMetadata("prometheus", lastSuccess)
+	return snapshot, nil
 }
 
 func (client *Client) Stats() Stats {
@@ -263,6 +272,7 @@ func parseResponse(payload []byte, jobs map[string]string, freshness time.Durati
 			result.Components[index] = component
 		}
 	}
+	result.RefreshFreshnessMetadata("prometheus", now.UTC())
 	if result.Validate() != nil {
 		return domain.PipelineSnapshot{}, domain.ErrPipelineUnavailable
 	}

@@ -129,6 +129,8 @@ const (
 	AIDiagnosisQuarantined AIDiagnosisStatus = "quarantined"
 )
 
+const DefaultAIEvidenceMaxAge = 3 * time.Minute
+
 type AIDiagnosisEvidence struct {
 	ContractVersion    string                   `json:"contract_version"`
 	DiagnosisStatus    DiagnosisStatus          `json:"diagnosis_status"`
@@ -140,8 +142,21 @@ type AIDiagnosisEvidence struct {
 	SignalKey          string                   `json:"signal_key"`
 	SignalState        string                   `json:"signal_state"`
 	Availability       Availability             `json:"availability"`
+	EvidenceObservedAt time.Time                `json:"evidence_observed_at,omitzero"`
 	Metrics            []DiagnosisEvidenceValue `json:"metrics"`
 	StaticRunbookHints []string                 `json:"static_runbook_hints"`
+}
+
+func (value AIDiagnosisEvidence) IsStale(now time.Time) bool {
+	if value.Availability == AvailabilityStale || value.Availability == AvailabilityUnknown || value.Availability == AvailabilityNotConfigured {
+		return true
+	}
+	if !value.EvidenceObservedAt.IsZero() && !now.IsZero() {
+		if now.UTC().Sub(value.EvidenceObservedAt.UTC()) > DefaultAIEvidenceMaxAge {
+			return true
+		}
+	}
+	return false
 }
 
 type AIDiagnosisAdvisory struct {

@@ -208,3 +208,44 @@ func TestClientSendsAllowlistedEvidenceOnlyCachesTenantScopedAndHandlesFailuresA
 		t.Fatalf("cache exceeded max bound 2: len=%d", client.CacheLen())
 	}
 }
+
+func TestClientRefusesDefinitiveDiagnosisWhenEvidenceIsStale(t *testing.T) {
+	now := time.Date(2026, time.December, 17, 12, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client, err := Open(Config{
+		Development:     true,
+		Enabled:         true,
+		Endpoint:        server.URL + "/diagnose",
+		NetworkScope:    "loopback_development",
+		Timeout:         time.Second,
+		CacheMaxEntries: 4,
+		CacheTTL:        time.Minute,
+	}, nil)
+	if err != nil {
+		t.Fatalf("open client: %v", err)
+	}
+
+	staleAvailability := sampleEvidence("dependency.unavailable", "runtime.database")
+	staleAvailability.Availability = domain.AvailabilityStale
+	res1 := client.Diagnose(context.Background(), "tenant-a", staleAvailability, now)
+	if res1.Status != domain.AIDiagnosisUnavailable || res1.Reason != "evidence_stale" || res1.Advisory != nil {
+		t.Fatalf("expected evidence_stale for stale availability, got %+v", res1)
+	}
+
+	expiredObservation := sampleEvidence("dependency.unavailable", "runtime.database")
+	expiredObservation.EvidenceObservedAt = now.Add(-5 * time.Minute)
+	res2 := client.Diagnose(context.Background(), "tenant-a", expiredObservation, now)
+	if res2.Status != domain.AIDiagnosisUnavailable || res2.Reason != "evidence_stale" || res2.Advisory != nil {
+		t.Fatalf("expected evidence_stale for expired observation, got %+v", res2)
+	}
+
+	if calls.Load() != 0 {
+		t.Fatalf("expected 0 upstream model calls on stale evidence, got %d", calls.Load())
+	}
+}

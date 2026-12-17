@@ -33,9 +33,33 @@ type PipelineComponent struct {
 }
 
 type PipelineSnapshot struct {
-	Availability PipelineAvailability `json:"availability"`
-	CheckedAt    time.Time            `json:"checked_at"`
-	Components   []PipelineComponent  `json:"components"`
+	Availability      PipelineAvailability `json:"availability"`
+	CheckedAt         time.Time            `json:"checked_at"`
+	LastSuccessAt     time.Time            `json:"last_success_at,omitzero"`
+	DataSource        string               `json:"data_source,omitempty"`
+	MissingComponents []string             `json:"missing_components,omitempty"`
+	Stale             bool                 `json:"stale,omitempty"`
+	Components        []PipelineComponent  `json:"components"`
+}
+
+func (value *PipelineSnapshot) RefreshFreshnessMetadata(dataSource string, lastSuccessAt time.Time) {
+	if value == nil {
+		return
+	}
+	if dataSource != "" {
+		value.DataSource = dataSource
+	}
+	if !lastSuccessAt.IsZero() {
+		value.LastSuccessAt = lastSuccessAt.UTC()
+	}
+	missing := make([]string, 0, len(value.Components))
+	for _, component := range value.Components {
+		if component.State == PipelineComponentUnknown || component.State == PipelineComponentUnavailable {
+			missing = append(missing, component.Key)
+		}
+	}
+	value.MissingComponents = missing
+	value.Stale = value.Availability != PipelineAvailable || len(missing) > 0
 }
 
 func (value PipelineSnapshot) Validate() error {
@@ -88,8 +112,16 @@ func validPipelineComponent(value string) bool {
 }
 
 func EmptyPipeline(availability PipelineAvailability, now time.Time) PipelineSnapshot {
-	return PipelineSnapshot{
-		Availability: availability, CheckedAt: now.UTC(),
+	dataSource := "prometheus_unavailable"
+	if availability == PipelineNotConfigured {
+		dataSource = "unconfigured"
+	} else if availability == PipelineAvailable {
+		dataSource = "prometheus"
+	}
+	snapshot := PipelineSnapshot{
+		Availability: availability,
+		CheckedAt:    now.UTC(),
+		DataSource:   dataSource,
 		Components: []PipelineComponent{
 			{Key: "prometheus", State: PipelineComponentUnknown},
 			{Key: "alertmanager", State: PipelineComponentUnknown},
@@ -99,4 +131,6 @@ func EmptyPipeline(availability PipelineAvailability, now time.Time) PipelineSna
 			{Key: "grafana", State: PipelineComponentUnknown},
 		},
 	}
+	snapshot.RefreshFreshnessMetadata(dataSource, time.Time{})
+	return snapshot
 }

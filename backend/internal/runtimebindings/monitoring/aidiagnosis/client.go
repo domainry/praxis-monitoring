@@ -186,6 +186,9 @@ func (client *Client) Diagnose(ctx context.Context, tenantID string, evidence do
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "evidence_invalid"}
 	}
 	now = now.UTC()
+	if evidence.IsStale(now) {
+		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisUnavailable, Reason: "evidence_stale"}
+	}
 	evidenceHash, err := evidence.CacheKey()
 	if err != nil {
 		return domain.AIDiagnosisResult{Status: domain.AIDiagnosisQuarantined, Reason: "evidence_invalid"}

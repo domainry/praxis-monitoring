@@ -146,7 +146,7 @@ func (handler *Handler) serve(response http.ResponseWriter, request *http.Reques
 	}
 	switch policy.Operation {
 	case "traces_search":
-		value, status, code := handleTracesSearch(request.Context(), request.URL.RawQuery)
+		value, status, code := handleTracesSearch(request.Context(), principal.TenantID, request.URL.RawQuery)
 		if status != http.StatusOK {
 			handler.reject(response, request, policy, principal, status, code, code)
 			return
@@ -154,7 +154,7 @@ func (handler *Handler) serve(response http.ResponseWriter, request *http.Reques
 		writeJSON(response, http.StatusOK, value)
 		return
 	case "traces_detail":
-		value, status, code := handleTracesDetail(request.Context(), request.URL.RawQuery)
+		value, status, code := handleTracesDetail(request.Context(), principal.TenantID, request.URL.RawQuery)
 		if status != http.StatusOK {
 			handler.reject(response, request, policy, principal, status, code, code)
 			return

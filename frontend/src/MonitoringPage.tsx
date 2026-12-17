@@ -479,9 +479,21 @@ function ServiceSurface({ overview, i18n, onSelect }: { overview: Overview; i18n
 
 function PipelineSurface({ overview, i18n }: { overview: Overview; i18n: ReturnType<typeof createI18n> }) {
 	const components = Object.fromEntries(overview.pipeline.components.map((value) => [value.key, value])) as Record<PipelineComponent["key"], PipelineComponent>;
+	const missing = overview.pipeline.missingComponents ?? overview.pipeline.components.filter((c) => c.state !== "healthy").map((c) => c.key);
+	const dataSource = overview.pipeline.dataSource || (overview.pipeline.availability === "available" ? "prometheus" : overview.pipeline.availability);
+	const lastSuccessLabel = overview.pipeline.lastSuccessAt ? i18n.date(overview.pipeline.lastSuccessAt) : "—";
+	const noEvidence = overview.pipeline.availability !== "available" || overview.pipeline.stale || missing.length > 0 || overview.targetCount === 0;
 	return <section className="pm-evidence-section">
+    <div className="pm-pipeline-meta" role="status" style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginBottom: "12px", fontSize: "13px" }}>
+      <span><strong>Data source:</strong> {dataSource}</span>
+      <span><strong>Last success:</strong> {lastSuccessLabel}</span>
+      <span><strong>Missing:</strong> {missing.length > 0 ? missing.join(", ") : "none"}</span>
+    </div>
     {overview.pipeline.availability !== "available" && <p className="pm-pipeline-note" role="status">
       {overview.pipeline.availability === "not_configured" ? i18n.t("pipelineNotConfigured") : i18n.t("pipelineUnavailable")}
+    </p>}
+    {noEvidence && <p className="pm-pipeline-note" role="alert">
+      Evidence incomplete or stale ({missing.length > 0 ? `missing: ${missing.join(", ")}` : "no active samples"}) — never interpret missing samples as zero failures.
     </p>}
     <div className="pm-pipeline-stages">
 		<PipelineStage title={i18n.t("pipelineCollection")} items={[components.prometheus, components.collector]} i18n={i18n} />

@@ -17,7 +17,28 @@ import (
 	"time"
 )
 
-var validTraceIDHex = regexp.MustCompile(`^[0-9a-f]{1,32}$`)
+var (
+	validTraceIDHex    = regexp.MustCompile(`^[0-9a-f]{1,32}$`)
+	validTenantIDRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,190}$`)
+	validServiceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	secretScrubRe      = regexp.MustCompile(`(?i)(Bearer\s+[A-Za-z0-9._~+/=-]+|postgres(?:ql)?://[^\s"']+|Cookie:\s*[^\s"';]+|sk-[A-Za-z0-9_-]{8,}|X-Amz-Signature=[A-Za-z0-9]+)`)
+)
+
+const (
+	maxTraceSearchWindow = 24 * time.Hour
+	maxLogSearchWindow   = 1 * time.Hour
+	maxTraceQueryTimeout = 5 * time.Second
+	maxTraceSearchLimit  = 50
+	maxCorrelatedLogs    = 100
+)
+
+func isDevelopmentMode() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_DEVELOPMENT")), "true")
+}
+
+func scrubLogLine(line string) string {
+	return secretScrubRe.ReplaceAllString(line, "[REDACTED]")
+}
 
 func normalizeTraceID(raw string) (string, bool) {
 	s := strings.ToLower(strings.TrimSpace(raw))
@@ -86,16 +107,33 @@ func lokiBaseURL() string {
 
 var telemetryHTTPClient = &http.Client{Timeout: 8 * time.Second}
 
-func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, int, string) {
+func handleTracesSearch(ctx context.Context, tenantID string, rawQuery string) (map[string]any, int, string) {
+	tenantID = strings.TrimSpace(tenantID)
+	if !validTenantIDRe.MatchString(tenantID) {
+		return nil, http.StatusForbidden, "tenant_required"
+	}
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return nil, http.StatusBadRequest, "invalid_request"
 	}
+	// Reject forged tenant_id or raw tags injection
+	if forged := strings.TrimSpace(q.Get("tenant_id")); forged != "" && forged != tenantID {
+		return nil, http.StatusForbidden, "tenant_mismatch"
+	}
+	if strings.TrimSpace(q.Get("tags")) != "" {
+		return nil, http.StatusBadRequest, "forged_tags_forbidden"
+	}
 	traceID := strings.ToLower(strings.TrimSpace(q.Get("trace_id")))
 	service := strings.TrimSpace(q.Get("service"))
+	if service != "" && service != "all" && !validServiceNameRe.MatchString(service) {
+		return nil, http.StatusBadRequest, "invalid_service"
+	}
 	limit := 20
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
-		if parsed, pErr := strconv.Atoi(rawLimit); pErr == nil && parsed > 0 && parsed <= 50 {
+		if parsed, pErr := strconv.Atoi(rawLimit); pErr == nil && parsed > 0 {
+			if parsed > maxTraceSearchLimit {
+				parsed = maxTraceSearchLimit
+			}
 			limit = parsed
 		}
 	}
@@ -105,7 +143,7 @@ func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, i
 			return nil, http.StatusBadRequest, "invalid_trace_id"
 		}
 		traceID = normID
-		detail, status, code := handleTracesDetail(ctx, "trace_id="+traceID)
+		detail, status, code := handleTracesDetail(ctx, tenantID, "trace_id="+traceID)
 		if status != http.StatusOK {
 			if status == http.StatusNotFound {
 				return map[string]any{"traces": []traceSummary{}}, http.StatusOK, ""
@@ -128,21 +166,38 @@ func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, i
 
 	params := url.Values{}
 	params.Set("limit", strconv.Itoa(limit))
-	if service != "" && service != "all" {
-		params.Set("tags", "service.name="+service)
+	tags := make([]string, 0, 2)
+	if !isDevelopmentMode() {
+		tags = append(tags, "praxis.tenant_id="+tenantID)
 	}
+	if service != "" && service != "all" {
+		tags = append(tags, "service.name="+service)
+	}
+	if len(tags) > 0 {
+		params.Set("tags", strings.Join(tags, " "))
+	}
+	var fromMs, toMs int64
 	if rawFrom := strings.TrimSpace(q.Get("from_ms")); rawFrom != "" {
 		if ms, pErr := strconv.ParseInt(rawFrom, 10, 64); pErr == nil && ms > 0 {
+			fromMs = ms
 			params.Set("start", strconv.FormatInt(ms/1000, 10))
 		}
 	}
 	if rawTo := strings.TrimSpace(q.Get("to_ms")); rawTo != "" {
 		if ms, pErr := strconv.ParseInt(rawTo, 10, 64); pErr == nil && ms > 0 {
+			toMs = ms
 			params.Set("end", strconv.FormatInt(ms/1000, 10))
 		}
 	}
+	if fromMs > 0 && toMs > 0 {
+		if toMs < fromMs || time.Duration(toMs-fromMs)*time.Millisecond > maxTraceSearchWindow {
+			return nil, http.StatusBadRequest, "time_window_exceeded"
+		}
+	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tempoBaseURL()+"/api/search?"+params.Encode(), nil)
+	queryCtx, cancel := context.WithTimeout(ctx, maxTraceQueryTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(queryCtx, http.MethodGet, tempoBaseURL()+"/api/search?"+params.Encode(), nil)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable, "tempo_unavailable"
 	}
@@ -237,17 +292,26 @@ var safeSpanAttrAllowlist = map[string]bool{
 	"praxis.route_key": true, "praxis.provider": true,
 }
 
-func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailResponse, int, string) {
+func handleTracesDetail(ctx context.Context, tenantID string, rawQuery string) (traceDetailResponse, int, string) {
+	tenantID = strings.TrimSpace(tenantID)
+	if !validTenantIDRe.MatchString(tenantID) {
+		return traceDetailResponse{}, http.StatusForbidden, "tenant_required"
+	}
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return traceDetailResponse{}, http.StatusBadRequest, "invalid_request"
+	}
+	if forged := strings.TrimSpace(q.Get("tenant_id")); forged != "" && forged != tenantID {
+		return traceDetailResponse{}, http.StatusForbidden, "tenant_mismatch"
 	}
 	traceID, ok := normalizeTraceID(q.Get("trace_id"))
 	if !ok {
 		return traceDetailResponse{}, http.StatusBadRequest, "invalid_trace_id"
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tempoBaseURL()+"/api/traces/"+traceID, nil)
+	queryCtx, cancel := context.WithTimeout(ctx, maxTraceQueryTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(queryCtx, http.MethodGet, tempoBaseURL()+"/api/traces/"+traceID, nil)
 	if err != nil {
 		return traceDetailResponse{}, http.StatusServiceUnavailable, "tempo_unavailable"
 	}
@@ -307,17 +371,35 @@ func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailRespon
 	var spans []rawSpan
 	var minStartNs, maxEndNs int64
 	errorCount := 0
+	matchedTenant := false
 
 	for _, batch := range rawTrace.Batches {
 		svc := "unknown"
 		for _, attr := range batch.Resource.Attributes {
 			if attr.Key == "service.name" && attr.Value.String() != "" {
 				svc = attr.Value.String()
-				break
+			}
+			if attr.Key == "praxis.tenant_id" || attr.Key == "tenant_id" {
+				if val := strings.TrimSpace(attr.Value.String()); val != "" {
+					if val != tenantID {
+						return traceDetailResponse{}, http.StatusNotFound, "trace_not_found"
+					}
+					matchedTenant = true
+				}
 			}
 		}
 		for _, ss := range batch.ScopeSpans {
 			for _, sp := range ss.Spans {
+				for _, a := range sp.Attributes {
+					if a.Key == "praxis.tenant_id" || a.Key == "tenant_id" {
+						if val := strings.TrimSpace(a.Value.String()); val != "" {
+							if val != tenantID {
+								return traceDetailResponse{}, http.StatusNotFound, "trace_not_found"
+							}
+							matchedTenant = true
+						}
+					}
+				}
 				startNs, _ := strconv.ParseInt(sp.StartTimeUnixNano, 10, 64)
 				endNs, _ := strconv.ParseInt(sp.EndTimeUnixNano, 10, 64)
 				if startNs > 0 && (minStartNs == 0 || startNs < minStartNs) {
@@ -366,6 +448,10 @@ func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailRespon
 		}
 	}
 
+	if !matchedTenant && !isDevelopmentMode() {
+		return traceDetailResponse{}, http.StatusNotFound, "trace_not_found"
+	}
+
 	sort.Slice(spans, func(i, j int) bool { return spans[i].startNs < spans[j].startNs })
 	byID := make(map[string]*traceSpanNode, len(spans))
 	for _, s := range spans {
@@ -392,8 +478,8 @@ func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailRespon
 		totalDur = 0
 	}
 
-	// Best-effort correlated Loki logs query by trace_id
-	logs := fetchCorrelatedLogs(ctx, traceID, minStartNs, maxEndNs)
+	// Best-effort correlated Loki logs query by trace_id scoped to tenantID
+	logs := fetchCorrelatedLogs(queryCtx, tenantID, traceID, minStartNs, maxEndNs)
 
 	return traceDetailResponse{
 		TraceID:         traceID,
@@ -405,7 +491,7 @@ func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailRespon
 	}, http.StatusOK, ""
 }
 
-func fetchCorrelatedLogs(ctx context.Context, traceID string, minStartNs, maxEndNs int64) []traceLogEntry {
+func fetchCorrelatedLogs(ctx context.Context, tenantID string, traceID string, minStartNs, maxEndNs int64) []traceLogEntry {
 	now := time.Now()
 	start := now.Add(-1 * time.Hour)
 	end := now.Add(1 * time.Minute)
@@ -415,11 +501,18 @@ func fetchCorrelatedLogs(ctx context.Context, traceID string, minStartNs, maxEnd
 	if maxEndNs > 0 {
 		end = time.Unix(0, maxEndNs).Add(10 * time.Second)
 	}
+	if end.Sub(start) > maxLogSearchWindow {
+		start = end.Add(-maxLogSearchWindow)
+	}
 	params := url.Values{}
-	params.Set("query", fmt.Sprintf(`{service_name=~".+"} |= %q`, traceID))
+	query := fmt.Sprintf(`{service_name=~".+"} |= %q`, traceID)
+	if !isDevelopmentMode() {
+		query += fmt.Sprintf(` |= %q`, tenantID)
+	}
+	params.Set("query", query)
 	params.Set("start", strconv.FormatInt(start.UnixNano(), 10))
 	params.Set("end", strconv.FormatInt(end.UnixNano(), 10))
-	params.Set("limit", "100")
+	params.Set("limit", strconv.Itoa(maxCorrelatedLogs))
 	params.Set("direction", "forward")
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lokiBaseURL()+"/loki/api/v1/query_range?"+params.Encode(), nil)
@@ -451,18 +544,32 @@ func fetchCorrelatedLogs(ctx context.Context, traceID string, minStartNs, maxEnd
 	}
 	entries := make([]traceLogEntry, 0, 16)
 	for _, stream := range lokiResp.Data.Result {
+		if streamTenant := strings.TrimSpace(stream.Stream["tenant_id"]); streamTenant != "" && streamTenant != tenantID {
+			continue
+		}
 		svc := stream.Stream["service_name"]
 		for _, pair := range stream.Values {
 			if len(pair) < 2 {
 				continue
+			}
+			line := pair[1]
+			// Defense-in-depth: skip JSON log lines explicitly tagged with another tenant_id
+			var parsed map[string]any
+			if json.Unmarshal([]byte(line), &parsed) == nil {
+				if lt, ok := parsed["tenant_id"].(string); ok && strings.TrimSpace(lt) != "" && strings.TrimSpace(lt) != tenantID {
+					continue
+				}
 			}
 			tsNs, _ := strconv.ParseInt(pair[0], 10, 64)
 			entries = append(entries, traceLogEntry{
 				TimestampMs: tsNs / 1e6,
 				Service:     svc,
 				Level:       stream.Stream["level"],
-				Line:        pair[1],
+				Line:        scrubLogLine(line),
 			})
+			if len(entries) >= maxCorrelatedLogs {
+				break
+			}
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].TimestampMs < entries[j].TimestampMs })

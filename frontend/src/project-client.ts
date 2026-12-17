@@ -109,6 +109,10 @@ export interface PipelineComponent {
 export interface PipelineSnapshot {
   availability: "available" | "not_configured" | "unavailable";
   checkedAt: string;
+  lastSuccessAt?: string;
+  dataSource?: string;
+  missingComponents?: string[];
+  stale?: boolean;
   components: PipelineComponent[];
 }
 
@@ -447,13 +451,26 @@ function parseOverview(value: unknown): Overview {
 }
 
 function parsePipeline(value: unknown): PipelineSnapshot {
-  if (!isRecord(value) || !exactKeys(value, ["availability", "checked_at", "components"]) ||
+  if (!isRecord(value) || !onlyKeys(value, ["availability", "checked_at", "components", "last_success_at", "data_source", "missing_components", "stale"]) ||
+      !hasKeys(value, ["availability", "checked_at", "components"]) ||
       !["available", "not_configured", "unavailable"].includes(String(value.availability)) || !validDate(value.checked_at) ||
       !boundedArray(value.components, 6) || value.components.length !== 6) invalidResponse();
+  if (Object.hasOwn(value, "last_success_at") && !validDate(value.last_success_at)) invalidResponse();
+  if (Object.hasOwn(value, "data_source") && typeof value.data_source !== "string") invalidResponse();
+  if (Object.hasOwn(value, "missing_components") && (!Array.isArray(value.missing_components) || value.missing_components.some((item) => typeof item !== "string"))) invalidResponse();
+  if (Object.hasOwn(value, "stale") && typeof value.stale !== "boolean") invalidResponse();
   const components = value.components.map(parsePipelineComponent);
   if (new Set(components.map((component) => component.key)).size !== 6 ||
       value.availability !== "available" && components.some((component) => component.state !== "unknown")) invalidResponse();
-  return { availability: value.availability as PipelineSnapshot["availability"], checkedAt: value.checked_at as string, components };
+  return {
+    availability: value.availability as PipelineSnapshot["availability"],
+    checkedAt: value.checked_at as string,
+    ...(typeof value.last_success_at === "string" ? { lastSuccessAt: value.last_success_at } : {}),
+    ...(typeof value.data_source === "string" ? { dataSource: value.data_source } : {}),
+    ...(Array.isArray(value.missing_components) ? { missingComponents: value.missing_components as string[] } : {}),
+    ...(typeof value.stale === "boolean" ? { stale: value.stale } : {}),
+    components,
+  };
 }
 
 function parsePipelineComponent(value: unknown): PipelineComponent {

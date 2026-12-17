@@ -111,10 +111,16 @@ func BuildOverview(ctx context.Context, capabilities BuildOverviewCapabilities, 
 			result.Status = "degraded"
 		}
 	}
+	if result.TargetCount == 0 && result.Status == "healthy" {
+		result.Status = "degraded"
+	}
 	pipelineRead := <-pipelineChannel
 	switch {
 	case pipelineRead.err == nil && pipelineRead.value.Validate() == nil:
 		result.Pipeline = pipelineRead.value
+		if result.Pipeline.DataSource == "" {
+			result.Pipeline.RefreshFreshnessMetadata("prometheus", result.Pipeline.LastSuccessAt)
+		}
 	case errors.Is(pipelineRead.err, domain.ErrPipelineNotConfigured):
 		result.Pipeline = domain.EmptyPipeline(domain.PipelineNotConfigured, now)
 	default:
