@@ -187,9 +187,9 @@ export function TraceTreeViewer({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(260px, 1.4fr) minmax(200px, 1fr) 88px",
+            gridTemplateColumns: "minmax(180px, 1.3fr) minmax(110px, 1fr) 72px",
             alignItems: "center",
-            gap: "12px",
+            gap: "10px",
             padding: "7px 10px",
             background: isInspected ? "#eff6ff" : isErr ? "#fef2f2" : "transparent",
             cursor: "pointer",
@@ -273,7 +273,7 @@ export function TraceTreeViewer({
   };
 
   return (
-    <section style={{ marginTop: "20px", display: "grid", gap: "16px" }}>
+    <section style={{ gridColumn: "1 / -1", width: "100%", marginTop: "20px", display: "grid", gap: "16px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <GitBranch size={17} />
@@ -286,7 +286,7 @@ export function TraceTreeViewer({
 
       {listError && <p className="pm-form-error" role="alert">{listError}</p>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 0.9fr) minmax(420px, 1.8fr)", gap: "16px", alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(250px, 0.85fr) minmax(0, 2fr)", gap: "16px", alignItems: "start", width: "100%" }}>
         {/* Left: Trace List */}
         <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff", overflow: "hidden" }}>
           <div style={{ padding: "10px 12px", borderBottom: "1px solid #e2e8f0", fontWeight: 600, fontSize: "13px", background: "#f8fafc" }}>
@@ -337,7 +337,7 @@ export function TraceTreeViewer({
         </div>
 
         {/* Right: Tree-Expandable Span Waterfall + Correlated Logs */}
-        <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff", overflow: "hidden" }}>
+        <div style={{ border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff", overflow: "hidden", minWidth: 0 }}>
           <div style={{ padding: "10px 12px", borderBottom: "1px solid #e2e8f0", background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <div style={{ fontSize: "13px" }}>
               {detail ? (

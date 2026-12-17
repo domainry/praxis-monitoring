@@ -17,7 +17,21 @@ import (
 	"time"
 )
 
-var validTraceIDHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var validTraceIDHex = regexp.MustCompile(`^[0-9a-f]{1,32}$`)
+
+func normalizeTraceID(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if !validTraceIDHex.MatchString(s) {
+		return "", false
+	}
+	if len(s) < 32 {
+		s = strings.Repeat("0", 32-len(s)) + s
+	}
+	if s == strings.Repeat("0", 32) {
+		return "", false
+	}
+	return s, true
+}
 
 type traceSummary struct {
 	TraceID       string `json:"trace_id"`
@@ -86,9 +100,11 @@ func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, i
 		}
 	}
 	if traceID != "" {
-		if !validTraceIDHex.MatchString(traceID) || traceID == strings.Repeat("0", 32) {
+		normID, ok := normalizeTraceID(traceID)
+		if !ok {
 			return nil, http.StatusBadRequest, "invalid_trace_id"
 		}
+		traceID = normID
 		detail, status, code := handleTracesDetail(ctx, "trace_id="+traceID)
 		if status != http.StatusOK {
 			if status == http.StatusNotFound {
@@ -157,8 +173,12 @@ func handleTracesSearch(ctx context.Context, rawQuery string) (map[string]any, i
 	out := make([]traceSummary, 0, len(tempoResp.Traces))
 	for _, tr := range tempoResp.Traces {
 		startNs, _ := strconv.ParseInt(tr.StartTimeUnixNano, 10, 64)
+		tid := tr.TraceID
+		if norm, ok := normalizeTraceID(tid); ok {
+			tid = norm
+		}
 		out = append(out, traceSummary{
-			TraceID:       tr.TraceID,
+			TraceID:       tid,
 			RootService:   tr.RootServiceName,
 			RootOperation: tr.RootTraceName,
 			StartMs:       startNs / 1e6,
@@ -222,8 +242,8 @@ func handleTracesDetail(ctx context.Context, rawQuery string) (traceDetailRespon
 	if err != nil {
 		return traceDetailResponse{}, http.StatusBadRequest, "invalid_request"
 	}
-	traceID := strings.ToLower(strings.TrimSpace(q.Get("trace_id")))
-	if !validTraceIDHex.MatchString(traceID) || traceID == strings.Repeat("0", 32) {
+	traceID, ok := normalizeTraceID(q.Get("trace_id"))
+	if !ok {
 		return traceDetailResponse{}, http.StatusBadRequest, "invalid_trace_id"
 	}
 
