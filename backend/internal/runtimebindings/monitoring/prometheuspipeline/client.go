@@ -41,9 +41,12 @@ var (
 )
 
 type Config struct {
-	Development  bool
-	RegistryFile string
-	Timeout      time.Duration
+	Development        bool
+	RegistryFile       string
+	SharedEndpoint     string
+	SharedAudience     string
+	SharedNetworkScope string
+	Timeout            time.Duration
 }
 
 type registryDocument struct {
@@ -73,6 +76,7 @@ type profile struct {
 	audience   string
 	jobs       map[string]string
 	httpClient *http.Client
+	nativeMT   bool
 }
 
 type TokenIssuer interface {
@@ -81,6 +85,7 @@ type TokenIssuer interface {
 
 type Client struct {
 	profiles          map[string]profile
+	shared            *profile
 	issuer            TokenIssuer
 	freshness         time.Duration
 	lastAttemptAtMS   atomic.Int64
@@ -97,9 +102,23 @@ type Stats struct {
 
 func ConfigFromEnvironment(development bool) Config {
 	return Config{
-		Development:  development,
-		RegistryFile: strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE")),
-		Timeout:      8 * time.Second,
+		Development:        development,
+		RegistryFile:       strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_PROMETHEUS_REGISTRY_FILE")),
+		SharedEndpoint:     strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_PROMETHEUS_SHARED_ENDPOINT")),
+		SharedAudience:     strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_PROMETHEUS_SHARED_AUDIENCE")),
+		SharedNetworkScope: strings.TrimSpace(os.Getenv("PRAXIS_MONITORING_PROMETHEUS_SHARED_NETWORK_SCOPE")),
+		Timeout:            8 * time.Second,
+	}
+}
+
+func defaultPipelineJobs() map[string]string {
+	return map[string]string{
+		"prometheus":   "prometheus",
+		"alertmanager": "alertmanager",
+		"collector":    "otel-collector",
+		"tempo":        "tempo",
+		"loki":         "loki",
+		"grafana":      "grafana",
 	}
 }
 
@@ -107,6 +126,39 @@ func Open(config Config, issuer TokenIssuer) (*Client, error) {
 	timeout := config.Timeout
 	if timeout <= 0 || timeout > 30*time.Second {
 		timeout = 8 * time.Second
+	}
+	if config.SharedEndpoint != "" {
+		scope := strings.TrimSpace(config.SharedNetworkScope)
+		if scope == "" {
+			if config.Development {
+				scope = "loopback_development"
+			} else {
+				scope = "private_service"
+			}
+		}
+		endpoint, parseErr := validateEndpoint(config.SharedEndpoint, config.Development, scope)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		audience := strings.TrimSpace(config.SharedAudience)
+		if audience != "" && !stableKeyPattern.MatchString(audience) {
+			return nil, errors.New("Prometheus shared audience is invalid")
+		}
+		if audience != "" && issuer == nil {
+			return nil, errors.New("Prometheus service identity is required")
+		}
+		httpClient, clientErr := directHTTPClient(endpoint, timeout, config.Development, scope)
+		if clientErr != nil {
+			return nil, clientErr
+		}
+		sharedProfile := &profile{
+			endpoint:   endpoint,
+			audience:   audience,
+			jobs:       defaultPipelineJobs(),
+			httpClient: httpClient,
+			nativeMT:   true,
+		}
+		return &Client{profiles: map[string]profile{}, shared: sharedProfile, issuer: issuer, freshness: defaultFreshness}, nil
 	}
 	if config.RegistryFile == "" {
 		return &Client{profiles: map[string]profile{}, issuer: issuer, freshness: defaultFreshness}, nil
@@ -168,7 +220,11 @@ func (client *Client) Read(ctx context.Context, tenantID string, now time.Time) 
 	defer func() { client.recordAttempt(resultErr) }()
 	configured, exists := client.profiles[tenantID]
 	if !exists {
-		return domain.PipelineSnapshot{}, domain.ErrPipelineNotConfigured
+		if client.shared != nil {
+			configured = *client.shared
+		} else {
+			return domain.PipelineSnapshot{}, domain.ErrPipelineNotConfigured
+		}
 	}
 	form := url.Values{}
 	form.Set("query", pipelineQuery(configured.jobs, client.freshness))
@@ -403,6 +459,9 @@ func (client *Client) query(ctx context.Context, tenantID string, configured pro
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if configured.nativeMT {
+		request.Header.Set("X-Scope-OrgID", tenantID)
+	}
 	if configured.audience != "" {
 		token, tokenErr := client.issuer.Token(ctx, tenantID, configured.audience, []serviceidentity.Grant{{Resource: "monitoring.pipeline", Action: "read"}})
 		if tokenErr != nil {
