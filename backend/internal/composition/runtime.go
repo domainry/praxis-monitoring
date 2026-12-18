@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-
+	"strings"
 	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
@@ -127,7 +127,24 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 		closeHost()
 		return nil, err
 	}
-	selfProvider := selfmonitoring.NewProvider(host.Database(), host.Ping, collector, alertmanagerClient, pipelineClient, repository)
+	identityProbeClient := &http.Client{Timeout: 2 * time.Second}
+	identityLiveURL := strings.TrimRight(strings.TrimSpace(options.Identity.Endpoint), "/") + "/live"
+	selfProvider := selfmonitoring.NewProvider(host.Database(), host.Ping, collector, alertmanagerClient, pipelineClient, repository).
+		WithIdentityProbe(func(probeCtx context.Context) error {
+			req, reqErr := http.NewRequestWithContext(probeCtx, http.MethodGet, identityLiveURL, nil)
+			if reqErr != nil {
+				return reqErr
+			}
+			resp, respErr := identityProbeClient.Do(req)
+			if respErr != nil {
+				return respErr
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				return errors.New("identity live probe returned non-2xx")
+			}
+			return nil
+		})
 	selfHost := selfmonitoring.NewHost(selfProvider)
 	opsRoutes, err := ops.New(verifier, selfHost, durationHistogram)
 	if err != nil {
@@ -240,6 +257,26 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 	workerContext, workerCancel := context.WithCancel(context.Background())
 	workerDone := make(chan struct{})
 	go runSilenceSyncWorker(workerContext, workerDone, application, workerID)
+	if catalogTenant := strings.TrimSpace(options.Identity.CatalogTenantID); catalogTenant != "" {
+		go func() {
+			refresh := func() {
+				probeCtx, cancel := context.WithTimeout(workerContext, 15*time.Second)
+				defer cancel()
+				_, _ = application.Overview(probeCtx, catalogTenant)
+			}
+			refresh()
+			ticker := time.NewTicker(60 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerContext.Done():
+					return
+				case <-ticker.C:
+					refresh()
+				}
+			}
+		}()
+	}
 	var scrapeDone chan struct{}
 	if scraper != nil {
 		scrapeDone = make(chan struct{})

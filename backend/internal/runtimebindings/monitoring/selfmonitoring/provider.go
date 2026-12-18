@@ -16,13 +16,19 @@ import (
 const owner = "monitoring"
 
 type Provider struct {
-	database   *sql.DB
-	ping       func(context.Context) error
-	targets    *targets.Collector
-	alerts     *alertmanager.Client
-	pipeline   *prometheuspipeline.Client
-	operator   *operatorstate.Repository
-	descriptor contract.OwnerDescriptor
+	database      *sql.DB
+	ping          func(context.Context) error
+	identityProbe func(context.Context) error
+	targets       *targets.Collector
+	alerts        *alertmanager.Client
+	pipeline      *prometheuspipeline.Client
+	operator      *operatorstate.Repository
+	descriptor    contract.OwnerDescriptor
+}
+
+func (provider *Provider) WithIdentityProbe(probe func(context.Context) error) *Provider {
+	provider.identityProbe = probe
+	return provider
 }
 
 func NewProvider(database *sql.DB, ping func(context.Context) error, collector *targets.Collector, alerts *alertmanager.Client, pipeline *prometheuspipeline.Client, operator *operatorstate.Repository) *Provider {
@@ -149,6 +155,26 @@ func (provider *Provider) Observe(ctx context.Context) (contract.OwnerObservatio
 			silenceQueue.State = contract.QueueStateConverging
 		}
 	}
+	identityDependency := contract.DependencyObservation{
+		Key:      "monitoring.identity",
+		Owner:    owner,
+		Kind:     "service",
+		Required: true,
+		State:    contract.DependencyUnknown,
+		Meta:     contract.UnknownMeta("identity_binding", "state", "freshness_unknown"),
+	}
+	if provider.identityProbe != nil {
+		if err := provider.identityProbe(ctx); err != nil {
+			identityDependency.State = contract.DependencyUnavailable
+			identityDependency.Meta = contract.AvailableMeta(now, "identity_live_probe", "state", 0)
+			if status == contract.OwnerStatusHealthy {
+				status = contract.OwnerStatusDegraded
+			}
+		} else {
+			identityDependency.State = contract.DependencyAvailable
+			identityDependency.Meta = contract.AvailableMeta(now, "identity_live_probe", "state", 0)
+		}
+	}
 	return contract.OwnerObservation{
 		Descriptor: provider.descriptor, ObservedAt: now, Status: status,
 		Capacities: []contract.CapacityObservation{
@@ -161,7 +187,7 @@ func (provider *Provider) Observe(ctx context.Context) (contract.OwnerObservatio
 		Dependencies: []contract.DependencyObservation{
 			alertDependency,
 			databaseDependency,
-			{Key: "monitoring.identity", Owner: owner, Kind: "service", Required: true, State: contract.DependencyUnknown, Meta: contract.UnknownMeta("identity_binding", "state", "freshness_unknown")},
+			identityDependency,
 			pipelineDependency,
 			targetDependency,
 		},
