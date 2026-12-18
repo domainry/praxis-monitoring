@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -262,7 +263,9 @@ func buildWithOptions(ctx context.Context, options Options) (*Runtime, error) {
 			refresh := func() {
 				probeCtx, cancel := context.WithTimeout(workerContext, 15*time.Second)
 				defer cancel()
-				_, _ = application.Overview(probeCtx, catalogTenant)
+				if _, err := application.Overview(probeCtx, catalogTenant); err != nil && workerContext.Err() == nil {
+					slog.Warn("monitoring background overview refresh failed", "tenant_id", catalogTenant, "error", err)
+				}
 			}
 			refresh()
 			ticker := time.NewTicker(60 * time.Second)
